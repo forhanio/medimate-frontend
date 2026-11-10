@@ -28,3 +28,24 @@ Thumbs.db
 # Temporary
 *.tmp
 *.log
+
+# Flutter / Dart generated files
+**/doc/api/
+**/flutter/ephemeral/
+**/generated_plugin_registrant.dart
+
+# Android local configuration
+android/local.properties
+android/key.properties
+android/.gradle/
+android/captures/
+*.hprof
+
+# Linux generated files
+linux/flutter/ephemeral/
+
+# Local editor settings
+.vscode/settings.json
+
+# Local configuration
+*.local

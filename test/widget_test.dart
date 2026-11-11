@@ -20,7 +20,7 @@ void main() {
     expect(find.byIcon(Icons.medication_outlined), findsOneWidget);
   });
 
-  testWidgets('Splash to login to home navigation works', (
+  testWidgets('Splash navigates to Firebase login screen', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(const MediMateApp());
@@ -30,10 +30,28 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Welcome Back'), findsOneWidget);
+    expect(find.text('Sign In'), findsOneWidget);
+    expect(find.text('Forgot Password?'), findsOneWidget);
 
-    await tester.tap(find.text('Continue to Demo Home'));
+    expect(find.text('Continue to Demo Home'), findsNothing);
+
+    expect(find.text('Welcome to MediMate'), findsNothing);
+  });
+
+  testWidgets('Login navigates to registration screen', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const MediMateApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('Welcome to MediMate'), findsOneWidget);
+    await tester.tap(find.text('Get Started'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text("Don't have an account? Sign Up"));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Join MediMate'), findsOneWidget);
+    expect(find.text('Create Account'), findsWidgets);
+    expect(find.text('Confirm Password'), findsOneWidget);
   });
 }

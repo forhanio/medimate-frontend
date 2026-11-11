@@ -49,3 +49,17 @@ linux/flutter/ephemeral/
 
 # Local configuration
 *.local
+
+# Firebase Admin SDK credentials (private)
+service-account.json
+firebase-adminsdk*.json
+*service-account-key*.json
+
+# Private key material
+*.pem
+*.p12
+
+# Environment secrets
+.env
+.env.*
+!.env.example

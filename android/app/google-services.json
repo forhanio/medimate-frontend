@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "925263958120",
+    "project_id": "medimate-dev-forhan",
+    "storage_bucket": "medimate-dev-forhan.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:925263958120:android:d47ca7d1c2bb04b2036bdd",
+        "android_client_info": {
+          "package_name": "com.forhan.medimate_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB18rBnKVXJqlrVHPPEWlVimXJgoNy27pw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

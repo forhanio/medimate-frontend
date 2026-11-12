@@ -80,4 +80,30 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('sync profile button calls authenticated sync API', (
+    tester,
+  ) async {
+    final authService = MockAuthService();
+    final apiService = MockAuthApiService();
+
+    when(() => apiService.syncMe())
+        .thenAnswer((_) async => 'database-user-123');
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomeScreen(authService: authService, authApiService: apiService),
+      ),
+    );
+
+    await tester.tap(find.text('Sync My Profile'));
+    await tester.pumpAndSettle();
+
+    verify(() => apiService.syncMe()).called(1);
+
+    expect(
+      find.text('PostgreSQL profile synchronized successfully'),
+      findsOneWidget,
+    );
+  });
 }

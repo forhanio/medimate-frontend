@@ -31,6 +31,48 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _isSigningOut = false;
   bool _isCheckingBackend = false;
 
+  bool _isSyncingProfile = false;
+
+  Future<void> _syncProfile() async {
+    if (_isSyncingProfile) return;
+
+    setState(() => _isSyncingProfile = true);
+
+    try {
+      await _authApiService.syncMe();
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('PostgreSQL profile synchronized successfully'),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      String message = 'Unable to synchronize profile.';
+
+      if (error is DioException) {
+        switch (error.response?.statusCode) {
+          case 401:
+            message = 'Session expired. Please sign in again.';
+          case 403:
+            message = 'Email verification required.';
+          case 409:
+            message = 'Profile conflict. Please contact support.';
+        }
+      }
+
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    } finally {
+      if (mounted) {
+        setState(() => _isSyncingProfile = false);
+      }
+    }
+  }
+
   Future<void> _verifyBackend() async {
     if (_isCheckingBackend) return;
 
@@ -162,6 +204,22 @@ class _HomeScreenState extends State<HomeScreen> {
                   _isCheckingBackend
                       ? 'Verifying connection...'
                       : 'Verify Backend Connection',
+                ),
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: _isSyncingProfile ? null : _syncProfile,
+                icon: _isSyncingProfile
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.person_outline),
+                label: Text(
+                  _isSyncingProfile
+                      ? 'Synchronizing profile...'
+                      : 'Sync My Profile',
                 ),
               ),
             ],

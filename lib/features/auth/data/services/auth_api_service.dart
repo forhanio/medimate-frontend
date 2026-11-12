@@ -17,6 +17,30 @@ class AuthApiService {
 
   final ApiClient _apiClient;
 
+  /// Synchronizes the Firebase-authenticated user with PostgreSQL.
+  ///
+  /// The backend obtains the Firebase UID from the verified ID token.
+  /// Returns the stable internal PostgreSQL user UUID.
+  Future<String> syncMe() async {
+    final response = await _apiClient.post('/api/auth/sync');
+    final body = response.data;
+
+    if (body is! Map<String, dynamic> ||
+        body['success'] != true ||
+        body['data'] is! Map<String, dynamic>) {
+      throw const FormatException('Invalid profile synchronization response');
+    }
+
+    final data = body['data'] as Map<String, dynamic>;
+    final id = data['id'];
+
+    if (id is! String || id.isEmpty) {
+      throw const FormatException('PostgreSQL user ID missing');
+    }
+
+    return id;
+  }
+
   Future<AuthenticatedUser> getMe() async {
     final response = await _apiClient.get('/api/auth/me');
     final body = response.data;

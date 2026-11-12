@@ -123,5 +123,53 @@ void main() {
 
       await expectLater(service.getMe(), throwsA(isA<FormatException>()));
     });
+
+    test('sends authenticated profile sync request', () async {
+      String? authorization;
+      String? method;
+      String? path;
+
+      final dio = createMockDio(
+        onRequest: (options) {
+          authorization = options.headers['Authorization'] as String?;
+          method = options.method;
+          path = options.path;
+        },
+        responseData: {
+          'success': true,
+          'data': {'id': 'postgres-user-123'},
+        },
+      );
+
+      final service = AuthApiService(
+        ApiClient(
+          authService: FakeAuthService('firebase-test-token'),
+          dio: dio,
+        ),
+      );
+
+      final id = await service.syncMe();
+
+      expect(method, 'POST');
+      expect(path, '/api/auth/sync');
+      expect(authorization, 'Bearer firebase-test-token');
+      expect(id, 'postgres-user-123');
+    });
+
+    test('rejects sync response without database user ID', () async {
+      final dio = createMockDio(
+        onRequest: (_) {},
+        responseData: {'success': true, 'data': <String, dynamic>{}},
+      );
+
+      final service = AuthApiService(
+        ApiClient(
+          authService: FakeAuthService('firebase-test-token'),
+          dio: dio,
+        ),
+      );
+
+      await expectLater(service.syncMe(), throwsA(isA<FormatException>()));
+    });
   });
 }

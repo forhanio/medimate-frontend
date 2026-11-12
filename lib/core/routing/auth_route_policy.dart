@@ -26,7 +26,12 @@ abstract final class AuthRoutePolicy {
         location == AppRoutes.newPatient ||
         RegExp(r'^/patients/[^/]+/edit$').hasMatch(location);
 
-    if (location == AppRoutes.home || isPatientRoute) {
+    final isMedicineRoute = RegExp(
+      r'^/patients/[^/]+/medicines'
+      r'(?:/new|/[^/]+/edit)?$',
+    ).hasMatch(location);
+
+    if (location == AppRoutes.home || isPatientRoute || isMedicineRoute) {
       return null;
     }
 

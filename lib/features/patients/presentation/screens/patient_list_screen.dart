@@ -181,6 +181,12 @@ class _PatientListScreenState extends State<PatientListScreen> {
               leading: const CircleAvatar(child: Icon(Icons.person_outline)),
               onTap: () => _openForm(AppRoutes.editPatient(patient.id)),
               title: Text(patient.displayName),
+              trailing: IconButton(
+                tooltip: 'Manage Medicines',
+                icon: const Icon(Icons.medication_outlined),
+                onPressed: () => _openForm(AppRoutes.medicines(patient.id)),
+              ),
+
               subtitle: Text('${patient.relationship} · ${patient.timezone}'),
             ),
           );

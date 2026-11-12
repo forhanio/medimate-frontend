@@ -11,4 +11,17 @@ abstract final class AppRoutes {
 
   static String editPatient(String id) =>
       '/patients/${Uri.encodeComponent(id)}/edit';
+
+  static const String medicinesPattern = '/patients/:patientId/medicines';
+  static const String newMedicinePattern = '/patients/:patientId/medicines/new';
+  static const String editMedicinePattern =
+      '/patients/:patientId/medicines/:medicineId/edit';
+
+  static String medicines(String patientId) =>
+      '/patients/${Uri.encodeComponent(patientId)}/medicines';
+
+  static String newMedicine(String patientId) => '${medicines(patientId)}/new';
+
+  static String editMedicine(String patientId, String medicineId) =>
+      '${medicines(patientId)}/${Uri.encodeComponent(medicineId)}/edit';
 }

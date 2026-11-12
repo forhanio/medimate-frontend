@@ -3,10 +3,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 
+import 'package:medimate_app/features/auth/data/services/auth_api_service.dart';
 import 'package:medimate_app/features/auth/data/services/firebase_auth_service.dart';
 import 'package:medimate_app/features/home/presentation/screens/home_screen.dart';
 
 class MockAuthService extends Mock implements FirebaseAuthService {}
+
+class MockAuthApiService extends Mock implements AuthApiService {}
 
 void main() {
   testWidgets('logout button signs out and navigates to login', (tester) async {
@@ -44,5 +47,37 @@ void main() {
     verify(() => authService.logout()).called(1);
 
     expect(find.text('Login Screen'), findsOneWidget);
+  });
+
+  testWidgets('backend verification button calls authenticated API', (
+    tester,
+  ) async {
+    final authService = MockAuthService();
+    final apiService = MockAuthApiService();
+
+    when(() => apiService.getMe()).thenAnswer(
+      (_) async => const AuthenticatedUser(
+        uid: 'test-uid',
+        email: 'verified@example.com',
+        emailVerified: true,
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomeScreen(authService: authService, authApiService: apiService),
+      ),
+    );
+
+    await tester.tap(find.text('Verify Backend Connection'));
+
+    await tester.pumpAndSettle();
+
+    verify(() => apiService.getMe()).called(1);
+
+    expect(
+      find.text('Backend authentication verified successfully'),
+      findsOneWidget,
+    );
   });
 }

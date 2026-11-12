@@ -1,4 +1,9 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+
+import '../../../../core/network/api_client.dart';
+import '../../../auth/data/services/auth_api_service.dart';
+
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/routing/app_routes.dart';
@@ -6,9 +11,10 @@ import '../../../auth/data/services/firebase_auth_service.dart';
 import '../../../auth/data/utils/auth_error_mapper.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, this.authService});
+  const HomeScreen({super.key, this.authService, this.authApiService});
 
   final FirebaseAuthService? authService;
+  final AuthApiService? authApiService;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -18,7 +24,53 @@ class _HomeScreenState extends State<HomeScreen> {
   late final FirebaseAuthService _authService =
       widget.authService ?? FirebaseAuthService();
 
+  late final AuthApiService _authApiService =
+      widget.authApiService ??
+      AuthApiService(ApiClient(authService: _authService));
+
   bool _isSigningOut = false;
+  bool _isCheckingBackend = false;
+
+  Future<void> _verifyBackend() async {
+    if (_isCheckingBackend) return;
+
+    setState(() => _isCheckingBackend = true);
+
+    try {
+      final user = await _authApiService.getMe();
+
+      if (!mounted) return;
+
+      if (!user.emailVerified) {
+        throw StateError('Email verification required');
+      }
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Backend authentication verified successfully'),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      String message = 'Unable to verify backend connection.';
+
+      if (error is DioException) {
+        if (error.response?.statusCode == 401) {
+          message = 'Session expired. Please sign in again.';
+        } else if (error.response?.statusCode == 403) {
+          message = 'Email verification required.';
+        }
+      }
+
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    } finally {
+      if (mounted) {
+        setState(() => _isCheckingBackend = false);
+      }
+    }
+  }
 
   Future<void> _signOut() async {
     if (_isSigningOut) return;
@@ -95,6 +147,22 @@ class _HomeScreenState extends State<HomeScreen> {
               const Text(
                 'Medicine reminders and dose tracking coming soon.',
                 textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 24),
+              FilledButton.icon(
+                onPressed: _isCheckingBackend ? null : _verifyBackend,
+                icon: _isCheckingBackend
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.cloud_done_outlined),
+                label: Text(
+                  _isCheckingBackend
+                      ? 'Verifying connection...'
+                      : 'Verify Backend Connection',
+                ),
               ),
             ],
           ),

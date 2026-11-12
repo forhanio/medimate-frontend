@@ -52,7 +52,11 @@ class ApiClient {
     return _dio.get<dynamic>(path);
   }
 
-  Future<Response<dynamic>> post(String path) {
-    return _dio.post<dynamic>(path);
+  Future<Response<dynamic>> post(String path, {Object? data}) {
+    return _dio.post<dynamic>(path, data: data);
+  }
+
+  Future<Response<dynamic>> patch(String path, {Object? data}) {
+    return _dio.patch<dynamic>(path, data: data);
   }
 }

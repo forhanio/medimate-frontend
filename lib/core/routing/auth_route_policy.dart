@@ -21,7 +21,14 @@ abstract final class AuthRoutePolicy {
       return AppRoutes.verifyEmail;
     }
 
-    if (location == AppRoutes.home) return null;
+    final isPatientRoute =
+        location == AppRoutes.patients ||
+        location == AppRoutes.newPatient ||
+        RegExp(r'^/patients/[^/]+/edit$').hasMatch(location);
+
+    if (location == AppRoutes.home || isPatientRoute) {
+      return null;
+    }
 
     return AppRoutes.home;
   }

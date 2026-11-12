@@ -207,6 +207,12 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
               const SizedBox(height: 12),
+              FilledButton.tonalIcon(
+                onPressed: () => context.push(AppRoutes.patients),
+                icon: const Icon(Icons.people_outline),
+                label: const Text('My Patients'),
+              ),
+              const SizedBox(height: 12),
               OutlinedButton.icon(
                 onPressed: _isSyncingProfile ? null : _syncProfile,
                 icon: _isSyncingProfile

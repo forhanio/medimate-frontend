@@ -5,6 +5,7 @@ import '../../features/auth/presentation/screens/login_screen.dart';
 import '../../features/auth/presentation/screens/register_screen.dart';
 import '../../features/auth/presentation/screens/splash_screen.dart';
 import '../../features/home/presentation/screens/home_screen.dart';
+import '../../features/prescription/presentation/screens/prescription_list_screen.dart';
 import '../../features/patients/presentation/screens/patient_list_screen.dart';
 import '../../features/patients/presentation/screens/patient_form_screen.dart';
 import '../../features/medicines/presentation/screens/medicine_list_screen.dart';
@@ -65,6 +66,10 @@ abstract final class AppRouter {
         GoRoute(
           path: AppRoutes.patients,
           builder: (context, state) => const PatientListScreen(),
+        ),
+        GoRoute(
+          path: AppRoutes.prescriptions,
+          builder: (context, state) => const PrescriptionListScreen(),
         ),
         GoRoute(
           path: AppRoutes.newPatient,

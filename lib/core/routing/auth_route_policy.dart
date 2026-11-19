@@ -31,7 +31,12 @@ abstract final class AuthRoutePolicy {
       r'(?:/new|/[^/]+/edit)?$',
     ).hasMatch(location);
 
-    if (location == AppRoutes.home || isPatientRoute || isMedicineRoute) {
+    final isPrescriptionRoute = location == AppRoutes.prescriptions;
+
+    if (location == AppRoutes.home ||
+        isPatientRoute ||
+        isMedicineRoute ||
+        isPrescriptionRoute) {
       return null;
     }
 

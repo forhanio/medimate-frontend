@@ -6,6 +6,7 @@ abstract final class AppRoutes {
   static const String home = '/home';
 
   static const String patients = '/patients';
+  static const String prescriptions = '/prescriptions';
   static const String newPatient = '/patients/new';
   static const String editPatientPattern = '/patients/:id/edit';
 

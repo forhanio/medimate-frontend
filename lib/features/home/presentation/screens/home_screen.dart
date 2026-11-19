@@ -149,6 +149,11 @@ class _HomeScreenState extends State<HomeScreen> {
         title: const Text('MediMate'),
         actions: [
           IconButton(
+            tooltip: 'My Prescriptions',
+            onPressed: () => context.push(AppRoutes.prescriptions),
+            icon: const Icon(Icons.description_outlined),
+          ),
+          IconButton(
             tooltip: 'Sign Out',
             onPressed: _isSigningOut ? null : _signOut,
             icon: _isSigningOut

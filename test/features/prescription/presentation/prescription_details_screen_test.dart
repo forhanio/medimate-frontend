@@ -7,13 +7,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:medimate_app/features/prescription/data/models/prescription_model.dart';
 import 'package:medimate_app/features/prescription/data/services/prescription_api_service.dart';
+import 'package:medimate_app/features/prescription/data/services/prescription_document_save_service.dart';
 import 'package:medimate_app/features/prescription/presentation/screens/prescription_details_screen.dart';
 
 class MockPrescriptionApiService extends Mock
     implements PrescriptionApiService {}
 
+class MockPrescriptionDocumentSaveService extends Mock
+    implements PrescriptionDocumentSaveService {}
+
 void main() {
   late MockPrescriptionApiService service;
+  late MockPrescriptionDocumentSaveService saveService;
 
   PrescriptionModel prescription({
     String id = 'rx-1',
@@ -32,11 +37,13 @@ void main() {
     home: PrescriptionDetailsScreen(
       prescriptionId: id,
       prescriptionApiService: service,
+      documentSaveService: saveService,
     ),
   );
 
   setUp(() {
     service = MockPrescriptionApiService();
+    saveService = MockPrescriptionDocumentSaveService();
   });
 
   testWidgets('displays prescription metadata', (tester) async {
@@ -265,6 +272,14 @@ void main() {
     await tester.tap(find.text('View Document'));
     await tester.pumpAndSettle();
 
+    // The error is below the action buttons in a lazy ListView.
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('prescription-document-error')),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+
     expect(find.text('Service unavailable. Please retry.'), findsOneWidget);
 
     expect(find.text('Retry Document'), findsOneWidget);
@@ -282,6 +297,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(attempts, 2);
+    // The error is below the action buttons in a lazy ListView.
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('prescription-document-error')),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+
     expect(find.text('Service unavailable. Please retry.'), findsOneWidget);
   });
 
@@ -307,6 +330,14 @@ void main() {
     );
 
     expect(button.onPressed, isNull);
+    // Build the loading indicator inside the lazy ListView.
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('prescription-document-loading')),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump();
+
     expect(
       find.byKey(const ValueKey('prescription-document-loading')),
       findsOneWidget,
@@ -319,9 +350,154 @@ void main() {
 
     await tester.pumpAndSettle();
 
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('prescription-document-error')),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+
     expect(
       find.text('Document validation failed. Please retry.'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('saves document using injected save service', (tester) async {
+    final metadata = prescription();
+    final bytes = Uint8List.fromList([0x25, 0x50, 0x44, 0x46, 0x2D]);
+
+    when(() => service.getPrescription('rx-1'))
+        .thenAnswer((_) async => metadata);
+    when(() => service.getPrescriptionFile(metadata))
+        .thenAnswer((_) async => bytes);
+    when(() => saveService.saveDocument(metadata, bytes))
+        .thenAnswer((_) async => true);
+
+    await tester.pumpWidget(screen('rx-1'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('Save Document'),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save Document'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Document saved to selected location.'), findsOneWidget);
+    verify(() => service.getPrescriptionFile(metadata)).called(1);
+    verify(() => saveService.saveDocument(metadata, bytes)).called(1);
+  });
+
+  testWidgets('does not report success when save is not confirmed', (
+    tester,
+  ) async {
+    final metadata = prescription();
+    final bytes = Uint8List.fromList([0x25, 0x50, 0x44, 0x46, 0x2D]);
+
+    when(() => service.getPrescription('rx-1'))
+        .thenAnswer((_) async => metadata);
+    when(() => service.getPrescriptionFile(metadata))
+        .thenAnswer((_) async => bytes);
+    when(() => saveService.saveDocument(metadata, bytes))
+        .thenAnswer((_) async => false);
+
+    await tester.pumpWidget(screen('rx-1'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('Save Document'),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save Document'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Document was not saved.'), findsOneWidget);
+    expect(find.text('Document saved to selected location.'), findsNothing);
+  });
+
+  testWidgets('disables document actions during save download', (tester) async {
+    final metadata = prescription();
+    final pending = Completer<Uint8List>();
+
+    when(() => service.getPrescription('rx-1'))
+        .thenAnswer((_) async => metadata);
+    when(() => service.getPrescriptionFile(metadata))
+        .thenAnswer((_) => pending.future);
+
+    await tester.pumpWidget(screen('rx-1'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('Save Document'),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save Document'));
+    await tester.pump();
+
+    final saveButton = tester.widget<OutlinedButton>(
+      find.byKey(const ValueKey('save-prescription-document')),
+    );
+    final viewButton = tester.widget<FilledButton>(
+      find.byKey(const ValueKey('view-prescription-document')),
+    );
+
+    expect(saveButton.onPressed, isNull);
+    expect(viewButton.onPressed, isNull);
+    expect(
+      find.byKey(const ValueKey('prescription-save-loading')),
+      findsOneWidget,
+    );
+
+    pending.completeError(const FormatException('synthetic invalid bytes'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Document validation failed. Please retry.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('ignores old save result after prescription switches', (
+    tester,
+  ) async {
+    final first = prescription();
+    final second = prescription(id: 'rx-2', filename: 'second.pdf');
+    final bytes = Uint8List.fromList([0x25, 0x50, 0x44, 0x46, 0x2D]);
+    final pending = Completer<bool>();
+
+    when(() => service.getPrescription('rx-1')).thenAnswer((_) async => first);
+    when(() => service.getPrescription('rx-2')).thenAnswer((_) async => second);
+    when(() => service.getPrescriptionFile(first))
+        .thenAnswer((_) async => bytes);
+    when(() => saveService.saveDocument(first, bytes))
+        .thenAnswer((_) => pending.future);
+
+    await tester.pumpWidget(screen('rx-1'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('Save Document'),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save Document'));
+    await tester.pump();
+
+    await tester.pumpWidget(screen('rx-2'));
+    await tester.pumpAndSettle();
+
+    pending.complete(true);
+    await tester.pumpAndSettle();
+
+    expect(find.text('second.pdf'), findsOneWidget);
+    expect(find.text('Document saved to selected location.'), findsNothing);
   });
 }

@@ -40,6 +40,7 @@ dependencies:
   firebase_core: ^5.1.0
   firebase_auth: ^7.0.1
   pdfrx: ^2.4.7
+  public_file_saver: ^1.2.1
 
 dev_dependencies:
   flutter_test:

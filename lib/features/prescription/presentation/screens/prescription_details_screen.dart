@@ -5,6 +5,7 @@ import '../../../../core/network/api_client.dart';
 import '../../../auth/data/services/firebase_auth_service.dart';
 import '../../data/models/prescription_model.dart';
 import '../../data/services/prescription_api_service.dart';
+import '../../data/services/prescription_document_save_service.dart';
 import 'prescription_document_viewer_screen.dart';
 
 class PrescriptionDetailsScreen extends StatefulWidget {
@@ -12,10 +13,12 @@ class PrescriptionDetailsScreen extends StatefulWidget {
     super.key,
     required this.prescriptionId,
     this.prescriptionApiService,
+    this.documentSaveService,
   });
 
   final String prescriptionId;
   final PrescriptionApiService? prescriptionApiService;
+  final PrescriptionDocumentSaveService? documentSaveService;
 
   @override
   State<PrescriptionDetailsScreen> createState() =>
@@ -27,6 +30,9 @@ class _PrescriptionDetailsScreenState extends State<PrescriptionDetailsScreen> {
       widget.prescriptionApiService ??
       PrescriptionApiService(ApiClient(authService: FirebaseAuthService()));
 
+  late final PrescriptionDocumentSaveService _saveService =
+      widget.documentSaveService ?? PrescriptionDocumentSaveService();
+
   PrescriptionModel? _prescription;
   String? _error;
 
@@ -35,6 +41,10 @@ class _PrescriptionDetailsScreenState extends State<PrescriptionDetailsScreen> {
   bool _documentLoading = false;
   String? _documentError;
   int _documentGeneration = 0;
+  int _saveGeneration = 0;
+  bool _saveLoading = false;
+  String? _saveMessage;
+  bool _saveSuccess = false;
 
   @override
   void initState() {
@@ -48,8 +58,12 @@ class _PrescriptionDetailsScreenState extends State<PrescriptionDetailsScreen> {
 
     if (oldWidget.prescriptionId != widget.prescriptionId) {
       _documentGeneration++;
+      _saveGeneration++;
       _documentLoading = false;
       _documentError = null;
+      _saveLoading = false;
+      _saveMessage = null;
+      _saveSuccess = false;
       _loadPrescription();
     }
   }
@@ -58,15 +72,20 @@ class _PrescriptionDetailsScreenState extends State<PrescriptionDetailsScreen> {
   void dispose() {
     _requestGeneration++;
     _documentGeneration++;
+    _saveGeneration++;
     super.dispose();
   }
 
   Future<void> _loadPrescription() async {
     final request = ++_requestGeneration;
     _documentGeneration++;
+    _saveGeneration++;
 
     _documentLoading = false;
     _documentError = null;
+    _saveLoading = false;
+    _saveMessage = null;
+    _saveSuccess = false;
 
     setState(() {
       _loading = true;
@@ -117,7 +136,7 @@ class _PrescriptionDetailsScreenState extends State<PrescriptionDetailsScreen> {
   Future<void> _openDocument() async {
     final prescription = _prescription;
 
-    if (prescription == null || _loading || _documentLoading) {
+    if (prescription == null || _loading || _documentLoading || _saveLoading) {
       return;
     }
 
@@ -157,6 +176,66 @@ class _PrescriptionDetailsScreenState extends State<PrescriptionDetailsScreen> {
         _documentError = error is FormatException
             ? 'Document validation failed. Please retry.'
             : _describeError(error);
+      });
+    }
+  }
+
+  Future<void> _saveDocument() async {
+    final prescription = _prescription;
+
+    if (prescription == null || _loading || _documentLoading || _saveLoading) {
+      return;
+    }
+
+    final request = ++_saveGeneration;
+
+    setState(() {
+      _saveLoading = true;
+      _saveMessage = null;
+      _saveSuccess = false;
+    });
+
+    try {
+      // Reuse Firebase-authenticated and bounded document fetching.
+      final bytes = await _service.getPrescriptionFile(prescription);
+
+      if (!mounted ||
+          request != _saveGeneration ||
+          widget.prescriptionId != prescription.id) {
+        return;
+      }
+
+      // Revalidates document bytes before opening the system dialog.
+      final saved = await _saveService.saveDocument(prescription, bytes);
+
+      if (!mounted ||
+          request != _saveGeneration ||
+          widget.prescriptionId != prescription.id) {
+        return;
+      }
+
+      setState(() {
+        _saveLoading = false;
+        _saveSuccess = saved;
+        _saveMessage = saved
+            ? 'Document saved to selected location.'
+            : 'Document was not saved.';
+      });
+    } catch (error) {
+      if (!mounted ||
+          request != _saveGeneration ||
+          widget.prescriptionId != prescription.id) {
+        return;
+      }
+
+      setState(() {
+        _saveLoading = false;
+        _saveSuccess = false;
+        _saveMessage = error is FormatException
+            ? 'Document validation failed. Please retry.'
+            : error is DioException
+            ? _describeError(error)
+            : 'Unable to save document. Please retry.';
       });
     }
   }
@@ -301,10 +380,39 @@ class _PrescriptionDetailsScreenState extends State<PrescriptionDetailsScreen> {
         const SizedBox(height: 16),
         FilledButton.icon(
           key: const ValueKey('view-prescription-document'),
-          onPressed: _documentLoading ? null : _openDocument,
+          onPressed: (_documentLoading || _saveLoading) ? null : _openDocument,
           icon: const Icon(Icons.visibility_outlined),
           label: const Text('View Document'),
         ),
+
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          key: const ValueKey('save-prescription-document'),
+          onPressed: (_documentLoading || _saveLoading) ? null : _saveDocument,
+          icon: const Icon(Icons.download_outlined),
+          label: const Text('Save Document'),
+        ),
+        if (_saveLoading) ...[
+          const SizedBox(height: 12),
+          const Center(
+            child: CircularProgressIndicator(
+              key: ValueKey('prescription-save-loading'),
+            ),
+          ),
+        ],
+        if (_saveMessage != null) ...[
+          const SizedBox(height: 12),
+          Text(
+            _saveMessage!,
+            key: const ValueKey('prescription-save-message'),
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: _saveSuccess
+                  ? Theme.of(context).colorScheme.primary
+                  : Theme.of(context).colorScheme.error,
+            ),
+          ),
+        ],
         if (_documentLoading) ...[
           const SizedBox(height: 16),
           const Center(
@@ -322,7 +430,7 @@ class _PrescriptionDetailsScreenState extends State<PrescriptionDetailsScreen> {
           ),
           const SizedBox(height: 8),
           OutlinedButton.icon(
-            onPressed: _openDocument,
+            onPressed: _saveLoading ? null : _openDocument,
             icon: const Icon(Icons.refresh),
             label: const Text('Retry Document'),
           ),

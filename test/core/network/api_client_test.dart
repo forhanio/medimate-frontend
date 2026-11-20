@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:medimate_app/core/network/api_client.dart';
@@ -170,6 +172,123 @@ void main() {
       );
 
       await expectLater(service.syncMe(), throwsA(isA<FormatException>()));
+    });
+  });
+
+  group('bounded binary streaming', () {
+    Dio binaryDio({
+      required ResponseBody body,
+      void Function(RequestOptions)? onRequest,
+      Map<String, List<String>> headers = const {},
+    }) {
+      final dio = Dio();
+
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            onRequest?.call(options);
+
+            handler.resolve(
+              Response<ResponseBody>(
+                requestOptions: options,
+                statusCode: 200,
+                data: body,
+                headers: Headers.fromMap(headers),
+              ),
+            );
+          },
+        ),
+      );
+
+      return dio;
+    }
+
+    test('attaches token and streams binary bytes', () async {
+      String? authorization;
+      ResponseType? responseType;
+
+      final bytes = Uint8List.fromList([0x25, 0x50, 0x44, 0x46, 0x2D]);
+
+      final dio = binaryDio(
+        body: ResponseBody.fromBytes(bytes, 200),
+        headers: {
+          'content-type': ['application/pdf'],
+          'content-length': ['5'],
+        },
+        onRequest: (options) {
+          authorization = options.headers['Authorization'] as String?;
+          responseType = options.responseType;
+        },
+      );
+
+      final client = ApiClient(
+        authService: FakeAuthService('binary-test-token'),
+        dio: dio,
+      );
+
+      final result = await client.getBytes('/api/prescriptions/rx-1/file');
+
+      expect(authorization, 'Bearer binary-test-token');
+      expect(responseType, ResponseType.stream);
+      expect(result.data, orderedEquals(bytes));
+    });
+
+    test('missing token blocks binary request', () async {
+      var reachedTransport = false;
+
+      final dio = binaryDio(
+        body: ResponseBody.fromBytes([1, 2, 3], 200),
+        onRequest: (_) {
+          reachedTransport = true;
+        },
+      );
+
+      final client = ApiClient(authService: FakeAuthService(null), dio: dio);
+
+      await expectLater(
+        client.getBytes('/api/prescriptions/rx-1/file'),
+        throwsA(isA<DioException>()),
+      );
+
+      expect(reachedTransport, isFalse);
+    });
+
+    test('rejects oversized content-length', () async {
+      final dio = binaryDio(
+        body: ResponseBody.fromBytes([1], 200),
+        headers: {
+          'content-length': ['6'],
+        },
+      );
+
+      final client = ApiClient(
+        authService: FakeAuthService('test-token'),
+        dio: dio,
+      );
+
+      await expectLater(
+        client.getBytes('/api/prescriptions/rx-1/file', maxBytes: 5),
+        throwsA(isA<FormatException>()),
+      );
+    });
+
+    test('rejects oversized chunked response', () async {
+      final stream = Stream<Uint8List>.fromIterable([
+        Uint8List.fromList([1, 2, 3]),
+        Uint8List.fromList([4, 5, 6]),
+      ]);
+
+      final dio = binaryDio(body: ResponseBody(stream, 200));
+
+      final client = ApiClient(
+        authService: FakeAuthService('test-token'),
+        dio: dio,
+      );
+
+      await expectLater(
+        client.getBytes('/api/prescriptions/rx-1/file', maxBytes: 5),
+        throwsA(isA<FormatException>()),
+      );
     });
   });
 }

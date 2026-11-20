@@ -5,6 +5,7 @@ import '../../../../core/network/api_client.dart';
 import '../../../auth/data/services/firebase_auth_service.dart';
 import '../../data/models/prescription_model.dart';
 import '../../data/services/prescription_api_service.dart';
+import 'prescription_document_viewer_screen.dart';
 
 class PrescriptionDetailsScreen extends StatefulWidget {
   const PrescriptionDetailsScreen({
@@ -31,6 +32,9 @@ class _PrescriptionDetailsScreenState extends State<PrescriptionDetailsScreen> {
 
   bool _loading = true;
   int _requestGeneration = 0;
+  bool _documentLoading = false;
+  String? _documentError;
+  int _documentGeneration = 0;
 
   @override
   void initState() {
@@ -43,6 +47,9 @@ class _PrescriptionDetailsScreenState extends State<PrescriptionDetailsScreen> {
     super.didUpdateWidget(oldWidget);
 
     if (oldWidget.prescriptionId != widget.prescriptionId) {
+      _documentGeneration++;
+      _documentLoading = false;
+      _documentError = null;
       _loadPrescription();
     }
   }
@@ -50,11 +57,16 @@ class _PrescriptionDetailsScreenState extends State<PrescriptionDetailsScreen> {
   @override
   void dispose() {
     _requestGeneration++;
+    _documentGeneration++;
     super.dispose();
   }
 
   Future<void> _loadPrescription() async {
     final request = ++_requestGeneration;
+    _documentGeneration++;
+
+    _documentLoading = false;
+    _documentError = null;
 
     setState(() {
       _loading = true;
@@ -100,6 +112,53 @@ class _PrescriptionDetailsScreenState extends State<PrescriptionDetailsScreen> {
     }
 
     return 'Unable to load prescription details. Please retry.';
+  }
+
+  Future<void> _openDocument() async {
+    final prescription = _prescription;
+
+    if (prescription == null || _loading || _documentLoading) {
+      return;
+    }
+
+    final request = ++_documentGeneration;
+
+    setState(() {
+      _documentLoading = true;
+      _documentError = null;
+    });
+
+    try {
+      final bytes = await _service.getPrescriptionFile(prescription);
+
+      if (!mounted ||
+          request != _documentGeneration ||
+          widget.prescriptionId != prescription.id) {
+        return;
+      }
+
+      setState(() {
+        _documentLoading = false;
+      });
+
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => PrescriptionDocumentViewerScreen(
+            bytes: bytes,
+            mimeType: prescription.mimeType,
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted || request != _documentGeneration) return;
+
+      setState(() {
+        _documentLoading = false;
+        _documentError = error is FormatException
+            ? 'Document validation failed. Please retry.'
+            : _describeError(error);
+      });
+    }
   }
 
   String _formatDate(DateTime date) {
@@ -240,13 +299,34 @@ class _PrescriptionDetailsScreenState extends State<PrescriptionDetailsScreen> {
           ),
         ),
         const SizedBox(height: 16),
-        const Padding(
-          padding: EdgeInsets.all(8),
-          child: Text(
-            'Document preview and download are not available yet.',
+        FilledButton.icon(
+          key: const ValueKey('view-prescription-document'),
+          onPressed: _documentLoading ? null : _openDocument,
+          icon: const Icon(Icons.visibility_outlined),
+          label: const Text('View Document'),
+        ),
+        if (_documentLoading) ...[
+          const SizedBox(height: 16),
+          const Center(
+            child: CircularProgressIndicator(
+              key: ValueKey('prescription-document-loading'),
+            ),
+          ),
+        ],
+        if (_documentError != null) ...[
+          const SizedBox(height: 16),
+          Text(
+            _documentError!,
+            key: const ValueKey('prescription-document-error'),
             textAlign: TextAlign.center,
           ),
-        ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _openDocument,
+            icon: const Icon(Icons.refresh),
+            label: const Text('Retry Document'),
+          ),
+        ],
       ],
     );
   }

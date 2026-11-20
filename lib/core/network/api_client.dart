@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
@@ -47,6 +49,77 @@ class ApiClient {
   }
 
   final Dio _dio;
+
+  /// Uses the existing Firebase authentication interceptor.
+
+  static const int maxBinaryResponseBytes = 10 * 1024 * 1024;
+
+  /// Authenticated binary download with a strict memory limit.
+  Future<Response<List<int>>> getBytes(
+    String path, {
+    int maxBytes = maxBinaryResponseBytes,
+  }) async {
+    if (maxBytes <= 0 || maxBytes > maxBinaryResponseBytes) {
+      throw ArgumentError.value(
+        maxBytes,
+        'maxBytes',
+        'Invalid binary response limit',
+      );
+    }
+
+    final response = await _dio.get<ResponseBody>(
+      path,
+      options: Options(
+        responseType: ResponseType.stream,
+        headers: {
+          'Accept': 'application/pdf, image/jpeg, image/png',
+          'Cache-Control': 'no-store',
+        },
+      ),
+    );
+
+    final declaredLength = response.headers.value('content-length');
+
+    if (declaredLength != null) {
+      final length = int.tryParse(declaredLength.trim());
+
+      if (length == null || length < 0 || length > maxBytes) {
+        throw const FormatException('Invalid binary response content length');
+      }
+    }
+
+    final body = response.data;
+
+    if (body == null) {
+      throw const FormatException('Missing binary response body');
+    }
+
+    final buffer = BytesBuilder(copy: false);
+    var totalBytes = 0;
+
+    // Throwing inside await-for cancels stream subscription.
+    await for (final chunk in body.stream) {
+      if (chunk.length > maxBytes - totalBytes) {
+        throw const FormatException('Binary response exceeds maximum size');
+      }
+
+      buffer.add(chunk);
+      totalBytes += chunk.length;
+    }
+
+    if (declaredLength != null &&
+        totalBytes != int.parse(declaredLength.trim())) {
+      throw const FormatException('Binary response content length mismatch');
+    }
+
+    return Response<List<int>>(
+      data: buffer.takeBytes(),
+      headers: response.headers,
+      requestOptions: response.requestOptions,
+      statusCode: response.statusCode,
+      statusMessage: response.statusMessage,
+    );
+  }
 
   Future<Response<dynamic>> get(String path) {
     return _dio.get<dynamic>(path);

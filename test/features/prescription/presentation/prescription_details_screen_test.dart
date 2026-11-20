@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -182,5 +183,145 @@ void main() {
 
     verify(() => service.getPrescription('rx-1')).called(1);
     verify(() => service.getPrescription('rx-2')).called(1);
+  });
+
+  testWidgets('opens validated image document and returns to details', (
+    tester,
+  ) async {
+    final image = Uint8List.fromList([
+      0x89,
+      0x50,
+      0x4E,
+      0x47,
+      0x0D,
+      0x0A,
+      0x1A,
+      0x0A,
+    ]);
+
+    final metadata = PrescriptionModel(
+      id: 'rx-1',
+      patientProfileId: 'patient-1',
+      originalFilename: 'synthetic.png',
+      mimeType: 'image/png',
+      fileSizeBytes: image.length,
+      createdAt: DateTime.utc(2026, 11, 20),
+    );
+
+    when(() => service.getPrescription('rx-1'))
+        .thenAnswer((_) async => metadata);
+
+    when(() => service.getPrescriptionFile(metadata))
+        .thenAnswer((_) async => image);
+
+    await tester.pumpWidget(screen('rx-1'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('View Document'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('View Document'));
+    await tester.tap(find.text('View Document'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Prescription Document'), findsOneWidget);
+
+    expect(
+      find.byKey(const ValueKey('prescription-image-viewer')),
+      findsOneWidget,
+    );
+
+    verify(() => service.getPrescriptionFile(metadata)).called(1);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Prescription Details'), findsOneWidget);
+  });
+
+  testWidgets('shows safe document error and retries', (tester) async {
+    final metadata = prescription();
+
+    when(() => service.getPrescription('rx-1'))
+        .thenAnswer((_) async => metadata);
+
+    var attempts = 0;
+
+    when(() => service.getPrescriptionFile(metadata)).thenAnswer((_) async {
+      attempts++;
+      throw DioException(
+        requestOptions: RequestOptions(path: '/file'),
+        response: Response<dynamic>(
+          requestOptions: RequestOptions(path: '/file'),
+          statusCode: 503,
+        ),
+        type: DioExceptionType.badResponse,
+      );
+    });
+
+    await tester.pumpWidget(screen('rx-1'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('View Document'));
+    await tester.tap(find.text('View Document'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Service unavailable. Please retry.'), findsOneWidget);
+
+    expect(find.text('Retry Document'), findsOneWidget);
+
+    // Scroll until the retry button is inside the test viewport.
+    // ensureVisible alone did not make its center hittable.
+    await tester.scrollUntilVisible(
+      find.text('Retry Document'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Retry Document'));
+    await tester.pumpAndSettle();
+
+    expect(attempts, 2);
+    expect(find.text('Service unavailable. Please retry.'), findsOneWidget);
+  });
+
+  testWidgets('disables document button during download', (tester) async {
+    final metadata = prescription();
+    final pending = Completer<Uint8List>();
+
+    when(() => service.getPrescription('rx-1'))
+        .thenAnswer((_) async => metadata);
+
+    when(() => service.getPrescriptionFile(metadata))
+        .thenAnswer((_) => pending.future);
+
+    await tester.pumpWidget(screen('rx-1'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('View Document'));
+    await tester.tap(find.text('View Document'));
+    await tester.pump();
+
+    final button = tester.widget<FilledButton>(
+      find.byKey(const ValueKey('view-prescription-document')),
+    );
+
+    expect(button.onPressed, isNull);
+    expect(
+      find.byKey(const ValueKey('prescription-document-loading')),
+      findsOneWidget,
+    );
+
+    // Complete pending request before pumpAndSettle.
+    pending.completeError(
+      const FormatException('invalid synthetic test bytes'),
+    );
+
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Document validation failed. Please retry.'),
+      findsOneWidget,
+    );
   });
 }

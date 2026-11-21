@@ -8,6 +8,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:medimate_app/features/prescription/data/models/prescription_model.dart';
 import 'package:medimate_app/features/prescription/data/services/prescription_api_service.dart';
 import 'package:medimate_app/features/prescription/data/services/prescription_document_save_service.dart';
+import 'package:medimate_app/features/prescription/data/services/prescription_document_share_service.dart';
 import 'package:medimate_app/features/prescription/presentation/screens/prescription_details_screen.dart';
 
 class MockPrescriptionApiService extends Mock
@@ -16,9 +17,13 @@ class MockPrescriptionApiService extends Mock
 class MockPrescriptionDocumentSaveService extends Mock
     implements PrescriptionDocumentSaveService {}
 
+class MockPrescriptionDocumentShareService extends Mock
+    implements PrescriptionDocumentShareService {}
+
 void main() {
   late MockPrescriptionApiService service;
   late MockPrescriptionDocumentSaveService saveService;
+  late MockPrescriptionDocumentShareService shareService;
 
   PrescriptionModel prescription({
     String id = 'rx-1',
@@ -38,12 +43,22 @@ void main() {
       prescriptionId: id,
       prescriptionApiService: service,
       documentSaveService: saveService,
+      documentShareService: shareService,
     ),
   );
+
+  setUpAll(() {
+    // Required by mocktail when using any<PrescriptionModel>().
+    registerFallbackValue(prescription());
+
+    // Required when matching Uint8List arguments in Share Service mocks.
+    registerFallbackValue(Uint8List(0));
+  });
 
   setUp(() {
     service = MockPrescriptionApiService();
     saveService = MockPrescriptionDocumentSaveService();
+    shareService = MockPrescriptionDocumentShareService();
   });
 
   testWidgets('displays prescription metadata', (tester) async {
@@ -499,5 +514,248 @@ void main() {
 
     expect(find.text('second.pdf'), findsOneWidget);
     expect(find.text('Document saved to selected location.'), findsNothing);
+  });
+
+  testWidgets('requires consent before sharing document', (tester) async {
+    final metadata = prescription();
+
+    when(() => service.getPrescription('rx-1'))
+        .thenAnswer((_) async => metadata);
+
+    await tester.pumpWidget(screen('rx-1'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('share-prescription-document')),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('share-prescription-document')));
+
+    // The loading indicator animates while the dialog is open.
+    // Advance the dialog transition without waiting for it to settle.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+
+    expect(find.text('Share prescription?'), findsOneWidget);
+    expect(find.text('Continue to Share'), findsOneWidget);
+
+    // No authenticated file request before consent.
+    verifyNever(() => service.getPrescriptionFile(any()));
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    verifyNever(() => service.getPrescriptionFile(any()));
+    verifyNever(() => shareService.shareDocument(any(), any()));
+    expect(find.text('Share prescription?'), findsNothing);
+  });
+
+  testWidgets('shares after consent and reports platform outcome', (
+    tester,
+  ) async {
+    final metadata = prescription();
+    final bytes = Uint8List.fromList([0x25, 0x50, 0x44, 0x46, 0x2D]);
+
+    when(() => service.getPrescription('rx-1'))
+        .thenAnswer((_) async => metadata);
+    when(() => service.getPrescriptionFile(metadata))
+        .thenAnswer((_) async => bytes);
+    when(() => shareService.shareDocument(metadata, bytes))
+        .thenAnswer((_) async => PrescriptionShareOutcome.completed);
+
+    await tester.pumpWidget(screen('rx-1'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('share-prescription-document')),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('share-prescription-document')));
+
+    // The loading indicator animates while the dialog is open.
+    // Advance the dialog transition without waiting for it to settle.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+
+    verifyNever(() => service.getPrescriptionFile(any()));
+
+    await tester.tap(find.text('Continue to Share'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('prescription-share-message')),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Share sheet reported completion.'), findsOneWidget);
+
+    verify(() => service.getPrescriptionFile(metadata)).called(1);
+    verify(() => shareService.shareDocument(metadata, bytes)).called(1);
+  });
+
+  testWidgets('does not report success for dismissed share', (tester) async {
+    final metadata = prescription();
+    final bytes = Uint8List.fromList([0x25, 0x50, 0x44, 0x46, 0x2D]);
+
+    when(() => service.getPrescription('rx-1'))
+        .thenAnswer((_) async => metadata);
+    when(() => service.getPrescriptionFile(metadata))
+        .thenAnswer((_) async => bytes);
+    when(() => shareService.shareDocument(metadata, bytes))
+        .thenAnswer((_) async => PrescriptionShareOutcome.dismissed);
+
+    await tester.pumpWidget(screen('rx-1'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('share-prescription-document')),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('share-prescription-document')));
+
+    // The loading indicator animates while the dialog is open.
+    // Advance the dialog transition without waiting for it to settle.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+
+    await tester.tap(find.text('Continue to Share'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('prescription-share-message')),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sharing was cancelled.'), findsOneWidget);
+    expect(find.text('Share sheet reported completion.'), findsNothing);
+  });
+
+  testWidgets('disables document actions during share download', (
+    tester,
+  ) async {
+    final metadata = prescription();
+    final pending = Completer<Uint8List>();
+
+    when(() => service.getPrescription('rx-1'))
+        .thenAnswer((_) async => metadata);
+    when(() => service.getPrescriptionFile(metadata))
+        .thenAnswer((_) => pending.future);
+
+    await tester.pumpWidget(screen('rx-1'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('share-prescription-document')),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('share-prescription-document')));
+
+    // The loading indicator animates while the dialog is open.
+    // Advance the dialog transition without waiting for it to settle.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+
+    await tester.tap(find.text('Continue to Share'));
+    await tester.pump();
+
+    final share = tester.widget<OutlinedButton>(
+      find.byKey(const ValueKey('share-prescription-document')),
+    );
+    expect(share.onPressed, isNull);
+
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('save-prescription-document')),
+      -100,
+      scrollable: find.byType(Scrollable).first,
+    );
+
+    final save = tester.widget<OutlinedButton>(
+      find.byKey(const ValueKey('save-prescription-document')),
+    );
+    expect(save.onPressed, isNull);
+
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('view-prescription-document')),
+      -100,
+      scrollable: find.byType(Scrollable).first,
+    );
+
+    final view = tester.widget<FilledButton>(
+      find.byKey(const ValueKey('view-prescription-document')),
+    );
+    expect(view.onPressed, isNull);
+
+    pending.completeError(const FormatException('synthetic invalid bytes'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('prescription-share-message')),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Document validation failed. Please retry.'),
+      findsOneWidget,
+    );
+
+    verifyNever(() => shareService.shareDocument(metadata, any()));
+  });
+
+  testWidgets('ignores stale share result after prescription switch', (
+    tester,
+  ) async {
+    final first = prescription();
+    final second = prescription(id: 'rx-2', filename: 'second.pdf');
+    final bytes = Uint8List.fromList([0x25, 0x50, 0x44, 0x46, 0x2D]);
+    final pending = Completer<PrescriptionShareOutcome>();
+
+    when(() => service.getPrescription('rx-1')).thenAnswer((_) async => first);
+    when(() => service.getPrescription('rx-2')).thenAnswer((_) async => second);
+    when(() => service.getPrescriptionFile(first))
+        .thenAnswer((_) async => bytes);
+    when(() => shareService.shareDocument(first, bytes))
+        .thenAnswer((_) => pending.future);
+
+    await tester.pumpWidget(screen('rx-1'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('share-prescription-document')),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('share-prescription-document')));
+
+    // The loading indicator animates while the dialog is open.
+    // Advance the dialog transition without waiting for it to settle.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+
+    await tester.tap(find.text('Continue to Share'));
+    await tester.pump();
+
+    await tester.pumpWidget(screen('rx-2'));
+    await tester.pumpAndSettle();
+
+    pending.complete(PrescriptionShareOutcome.completed);
+    await tester.pumpAndSettle();
+
+    expect(find.text('second.pdf'), findsOneWidget);
+    expect(find.text('Share sheet reported completion.'), findsNothing);
   });
 }

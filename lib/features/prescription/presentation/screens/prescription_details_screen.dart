@@ -6,6 +6,7 @@ import '../../../auth/data/services/firebase_auth_service.dart';
 import '../../data/models/prescription_model.dart';
 import '../../data/services/prescription_api_service.dart';
 import '../../data/services/prescription_document_save_service.dart';
+import '../../data/services/prescription_document_share_service.dart';
 import 'prescription_document_viewer_screen.dart';
 
 class PrescriptionDetailsScreen extends StatefulWidget {
@@ -14,11 +15,13 @@ class PrescriptionDetailsScreen extends StatefulWidget {
     required this.prescriptionId,
     this.prescriptionApiService,
     this.documentSaveService,
+    this.documentShareService,
   });
 
   final String prescriptionId;
   final PrescriptionApiService? prescriptionApiService;
   final PrescriptionDocumentSaveService? documentSaveService;
+  final PrescriptionDocumentShareService? documentShareService;
 
   @override
   State<PrescriptionDetailsScreen> createState() =>
@@ -33,6 +36,9 @@ class _PrescriptionDetailsScreenState extends State<PrescriptionDetailsScreen> {
   late final PrescriptionDocumentSaveService _saveService =
       widget.documentSaveService ?? PrescriptionDocumentSaveService();
 
+  late final PrescriptionDocumentShareService _shareService =
+      widget.documentShareService ?? PrescriptionDocumentShareService();
+
   PrescriptionModel? _prescription;
   String? _error;
 
@@ -45,6 +51,9 @@ class _PrescriptionDetailsScreenState extends State<PrescriptionDetailsScreen> {
   bool _saveLoading = false;
   String? _saveMessage;
   bool _saveSuccess = false;
+  bool _shareLoading = false;
+  String? _shareMessage;
+  int _shareGeneration = 0;
 
   @override
   void initState() {
@@ -59,6 +68,9 @@ class _PrescriptionDetailsScreenState extends State<PrescriptionDetailsScreen> {
     if (oldWidget.prescriptionId != widget.prescriptionId) {
       _documentGeneration++;
       _saveGeneration++;
+      _shareGeneration++;
+      _shareLoading = false;
+      _shareMessage = null;
       _documentLoading = false;
       _documentError = null;
       _saveLoading = false;
@@ -73,6 +85,7 @@ class _PrescriptionDetailsScreenState extends State<PrescriptionDetailsScreen> {
     _requestGeneration++;
     _documentGeneration++;
     _saveGeneration++;
+    _shareGeneration++;
     super.dispose();
   }
 
@@ -80,6 +93,9 @@ class _PrescriptionDetailsScreenState extends State<PrescriptionDetailsScreen> {
     final request = ++_requestGeneration;
     _documentGeneration++;
     _saveGeneration++;
+    _shareGeneration++;
+    _shareLoading = false;
+    _shareMessage = null;
 
     _documentLoading = false;
     _documentError = null;
@@ -136,7 +152,11 @@ class _PrescriptionDetailsScreenState extends State<PrescriptionDetailsScreen> {
   Future<void> _openDocument() async {
     final prescription = _prescription;
 
-    if (prescription == null || _loading || _documentLoading || _saveLoading) {
+    if (prescription == null ||
+        _loading ||
+        _documentLoading ||
+        _saveLoading ||
+        _shareLoading) {
       return;
     }
 
@@ -183,7 +203,11 @@ class _PrescriptionDetailsScreenState extends State<PrescriptionDetailsScreen> {
   Future<void> _saveDocument() async {
     final prescription = _prescription;
 
-    if (prescription == null || _loading || _documentLoading || _saveLoading) {
+    if (prescription == null ||
+        _loading ||
+        _documentLoading ||
+        _saveLoading ||
+        _shareLoading) {
       return;
     }
 
@@ -236,6 +260,106 @@ class _PrescriptionDetailsScreenState extends State<PrescriptionDetailsScreen> {
             : error is DioException
             ? _describeError(error)
             : 'Unable to save document. Please retry.';
+      });
+    }
+  }
+
+  Future<void> _shareDocument() async {
+    final prescription = _prescription;
+
+    if (prescription == null ||
+        _loading ||
+        _documentLoading ||
+        _saveLoading ||
+        _shareLoading) {
+      return;
+    }
+
+    final request = ++_shareGeneration;
+
+    setState(() {
+      _shareLoading = true;
+      _shareMessage = null;
+    });
+
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Share prescription?'),
+          content: const Text(
+            'This document may contain sensitive medical information. '
+            'The app you choose can receive and retain a copy. '
+            'Only continue if you trust the recipient.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Continue to Share'),
+            ),
+          ],
+        ),
+      );
+
+      if (!mounted ||
+          request != _shareGeneration ||
+          widget.prescriptionId != prescription.id) {
+        return;
+      }
+
+      if (confirmed != true) {
+        setState(() {
+          _shareLoading = false;
+        });
+        return;
+      }
+
+      // No document is downloaded before explicit consent.
+      final bytes = await _service.getPrescriptionFile(prescription);
+
+      if (!mounted ||
+          request != _shareGeneration ||
+          widget.prescriptionId != prescription.id) {
+        return;
+      }
+
+      // Revalidate document and open the native share sheet.
+      final outcome = await _shareService.shareDocument(prescription, bytes);
+
+      if (!mounted ||
+          request != _shareGeneration ||
+          widget.prescriptionId != prescription.id) {
+        return;
+      }
+
+      setState(() {
+        _shareLoading = false;
+        _shareMessage = switch (outcome) {
+          PrescriptionShareOutcome.completed =>
+            'Share sheet reported completion.',
+          PrescriptionShareOutcome.dismissed => 'Sharing was cancelled.',
+          PrescriptionShareOutcome.unconfirmed =>
+            'Share sheet opened. Delivery status is not tracked.',
+        };
+      });
+    } catch (error) {
+      if (!mounted ||
+          request != _shareGeneration ||
+          widget.prescriptionId != prescription.id) {
+        return;
+      }
+
+      setState(() {
+        _shareLoading = false;
+        _shareMessage = error is FormatException
+            ? 'Document validation failed. Please retry.'
+            : error is DioException
+            ? _describeError(error)
+            : 'Unable to share document. Please retry.';
       });
     }
   }
@@ -380,7 +504,9 @@ class _PrescriptionDetailsScreenState extends State<PrescriptionDetailsScreen> {
         const SizedBox(height: 16),
         FilledButton.icon(
           key: const ValueKey('view-prescription-document'),
-          onPressed: (_documentLoading || _saveLoading) ? null : _openDocument,
+          onPressed: (_documentLoading || _saveLoading || _shareLoading)
+              ? null
+              : _openDocument,
           icon: const Icon(Icons.visibility_outlined),
           label: const Text('View Document'),
         ),
@@ -388,10 +514,37 @@ class _PrescriptionDetailsScreenState extends State<PrescriptionDetailsScreen> {
         const SizedBox(height: 12),
         OutlinedButton.icon(
           key: const ValueKey('save-prescription-document'),
-          onPressed: (_documentLoading || _saveLoading) ? null : _saveDocument,
+          onPressed: (_documentLoading || _saveLoading || _shareLoading)
+              ? null
+              : _saveDocument,
           icon: const Icon(Icons.download_outlined),
           label: const Text('Save Document'),
         ),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          key: const ValueKey('share-prescription-document'),
+          onPressed: (_documentLoading || _saveLoading || _shareLoading)
+              ? null
+              : _shareDocument,
+          icon: const Icon(Icons.share_outlined),
+          label: const Text('Share Document'),
+        ),
+        if (_shareLoading) ...[
+          const SizedBox(height: 12),
+          const Center(
+            child: CircularProgressIndicator(
+              key: ValueKey('prescription-share-loading'),
+            ),
+          ),
+        ],
+        if (_shareMessage != null) ...[
+          const SizedBox(height: 12),
+          Text(
+            _shareMessage!,
+            key: const ValueKey('prescription-share-message'),
+            textAlign: TextAlign.center,
+          ),
+        ],
         if (_saveLoading) ...[
           const SizedBox(height: 12),
           const Center(
@@ -430,7 +583,7 @@ class _PrescriptionDetailsScreenState extends State<PrescriptionDetailsScreen> {
           ),
           const SizedBox(height: 8),
           OutlinedButton.icon(
-            onPressed: _saveLoading ? null : _openDocument,
+            onPressed: (_saveLoading || _shareLoading) ? null : _openDocument,
             icon: const Icon(Icons.refresh),
             label: const Text('Retry Document'),
           ),

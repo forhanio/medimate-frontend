@@ -1,0 +1,72 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:medimate_app/features/ai/data/models/health_assistant_reply.dart';
+import 'package:medimate_app/features/ai/data/services/health_assistant_api_service.dart';
+import 'package:medimate_app/features/ai/presentation/screens/health_assistant_screen.dart';
+
+class FakeHealthAssistantApiService implements HealthAssistantApiService {
+  int calls = 0;
+  String? submittedQuestion;
+
+  @override
+  Future<HealthAssistantReply> ask(String message) async {
+    calls++;
+    submittedQuestion = message;
+    return const HealthAssistantReply(
+      answer: 'Please discuss personal concerns with a clinician.',
+      disclaimer: 'General information only.',
+      model: 'test-model',
+    );
+  }
+}
+
+void main() {
+  testWidgets('requires provider consent before sending a question', (
+    tester,
+  ) async {
+    final service = FakeHealthAssistantApiService();
+    await tester.pumpWidget(
+      MaterialApp(home: HealthAssistantScreen(apiService: service)),
+    );
+
+    await tester.enterText(
+      find.byType(TextField),
+      'What is a medicine expiry date?',
+    );
+    await tester.tap(find.byTooltip('Send question'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Send question to AI provider?'), findsOneWidget);
+    expect(service.calls, 0);
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(service.calls, 0);
+  });
+
+  testWidgets('sends only after consent and displays the provider answer', (
+    tester,
+  ) async {
+    final service = FakeHealthAssistantApiService();
+    await tester.pumpWidget(
+      MaterialApp(home: HealthAssistantScreen(apiService: service)),
+    );
+
+    await tester.enterText(
+      find.byType(TextField),
+      'What is a medicine expiry date?',
+    );
+    await tester.tap(find.byTooltip('Send question'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+
+    expect(service.calls, 1);
+    expect(service.submittedQuestion, 'What is a medicine expiry date?');
+    expect(
+      find.textContaining('Please discuss personal concerns with a clinician.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('General information only.'), findsOneWidget);
+  });
+}

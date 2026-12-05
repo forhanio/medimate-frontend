@@ -6,6 +6,7 @@ import '../../../../core/routing/app_routes.dart';
 
 import '../../../../core/network/api_client.dart';
 import '../../../auth/data/services/firebase_auth_service.dart';
+import '../../../reminders/data/refill_alert_sync_service.dart';
 import '../../data/models/medicine_model.dart';
 import '../../data/services/medicine_api_service.dart';
 
@@ -14,10 +15,12 @@ class MedicineListScreen extends StatefulWidget {
     super.key,
     required this.patientId,
     this.apiService,
+    this.refillAlertSyncService,
   });
 
   final String patientId;
   final MedicineApiService? apiService;
+  final RefillAlertSyncService? refillAlertSyncService;
 
   @override
   State<MedicineListScreen> createState() => _MedicineListScreenState();
@@ -27,6 +30,8 @@ class _MedicineListScreenState extends State<MedicineListScreen> {
   late final MedicineApiService _apiService =
       widget.apiService ??
       MedicineApiService(ApiClient(authService: FirebaseAuthService()));
+  late final RefillAlertSyncService _refillAlertSyncService =
+      widget.refillAlertSyncService ?? RefillAlertSyncService();
 
   bool _isLoading = true;
   String? _errorMessage;
@@ -87,6 +92,20 @@ class _MedicineListScreenState extends State<MedicineListScreen> {
       setState(() {
         _medicines = medicines;
       });
+      try {
+        await _refillAlertSyncService.synchronize(
+          patientId: requestedPatientId,
+          medicines: medicines,
+        );
+      } catch (_) {
+        if (mounted && widget.patientId == requestedPatientId) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Local refill alerts could not be updated.'),
+            ),
+          );
+        }
+      }
     } catch (error) {
       if (!mounted || widget.patientId != requestedPatientId) return;
 
@@ -302,6 +321,36 @@ class _MedicineListScreenState extends State<MedicineListScreen> {
                   ),
                   const SizedBox(height: 8),
                   Text(details.join(' · ')),
+                  if (medicine.refillNeeded) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.errorContainer,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        'Refill needed: stock is at or below '
+                        '${medicine.refillThreshold} ${medicine.stockUnit}.',
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.onErrorContainer,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: OutlinedButton.icon(
+                      onPressed: () => context.push(
+                        AppRoutes.doseSchedules(widget.patientId, medicine.id),
+                      ),
+                      icon: const Icon(Icons.schedule_outlined),
+                      label: const Text('Dose schedules'),
+                    ),
+                  ),
                   if (medicine.isActive) ...[
                     const SizedBox(height: 8),
                     Row(

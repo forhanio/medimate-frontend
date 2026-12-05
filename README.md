@@ -1,44 +1,103 @@
-# MediMate — Flutter Application
+# MediMate Android Application
 
-MediMate is a medicine reminder and health management
-application developed using Flutter.
+Flutter/Dart client for MediMate medication and healthcare management. The
+Node.js API is maintained as a separate project in `../medimate_backend` in
+the supplied combined workspace.
 
-## Features (Planned)
+## Current scope
 
-- User authentication and verification
-- Medicine management
-- Medicine reminders and dose tracking
-- Family member management
-- Prescription management
-- Pharmacy finder
-- Community features
-- AI-powered health information assistant
-- Experimental medicine package recognition
-- Medication adherence reports
+The app contains authentication and email verification, profile/patient and
+medicine workflows, dose schedules and history, prescription views, local
+Android reminders, pharmacy discovery/maps, community, and outcome reports.
+Several integrations still require live staging/device acceptance.
 
-## Technology Stack
+The AI Health Assistant has an authenticated chat flow and asks consent before
+sending a question to the backend's configured AI provider. Do not enter
+identifying health information; provider configuration and clinical safety
+acceptance are not verified. The admin dashboard is available only to Firebase
+UIDs allowlisted by the backend and supports community reports and audited
+content/account moderation. TFLite medicine recognition is blocked until a
+real validated model and licensed evaluation dataset are available.
 
-- Flutter
-- Dart
-- Provider
-- REST API
-- Firebase
+See the [shared project status and release tracker](../medimate_backend/docs/PROJECT_STATUS_AND_RELEASE_READINESS.md)
+for verified test results, feature maturity, and outstanding blockers.
 
-## Project Status
+## Requirements
 
-Week 1 — Foundation and environment setup.
+- Flutter and Dart versions compatible with `pubspec.yaml`
+- Android SDK/toolchain
+- Access to a MediMate backend and the appropriate Firebase project
 
-## Backend
+## Setup and local checks
 
-The backend is maintained in a separate repository:
-medimate_backend
+```bash
+cd medimate_app
+flutter pub get
+flutter analyze
+flutter test
+```
 
-## Getting Started
+The Firebase Android configuration is flavor-specific. The staging entry
+point is `lib/main_staging.dart`; keep Firebase configuration and API keys out
+of source control when they are private. Configure the matching backend
+Firebase project before attempting sign-in.
 
-Flutter project initialization is scheduled for Week 1,
-Day 2.
+## Native Android tests
 
-## Medical Disclaimer
+From `medimate_app/android`, run:
 
-MediMate is a medicine management support application.
-It does not replace professional medical advice.
+```bash
+./gradlew :app:testStagingDebugUnitTest
+```
+
+These Robolectric tests cover notification permission gating, refill
+deduplication and restock behavior, account cleanup, dose alarm updates, and
+boot recovery. They do not verify Android permission UI, real background
+delivery, reboot behavior on a device, or OEM battery restrictions.
+The approval-gated device procedure is in
+[`docs/ANDROID_NOTIFICATION_DEVICE_ACCEPTANCE.md`](docs/ANDROID_NOTIFICATION_DEVICE_ACCEPTANCE.md).
+
+## Run a staging build
+
+The API URL is a compile-time value. Replace the example hostname with the
+HTTPS staging API actually provisioned for your environment:
+
+```bash
+flutter run \
+  --flavor staging \
+  --target lib/main_staging.dart \
+  --dart-define=MEDIMATE_API_BASE_URL=https://YOUR_STAGING_HOST
+```
+
+Do not use a placeholder hostname for acceptance testing. Android release
+builds require HTTPS; debug builds can use local development settings, but the
+Android manifest disables cleartext network traffic.
+
+## Build a signed staging APK
+
+The Android Gradle configuration expects local signing properties in
+`android/key.properties` and a keystore that is not committed. Provide the
+real HTTPS staging API URL:
+
+```bash
+flutter build apk \
+  --flavor staging \
+  --target lib/main_staging.dart \
+  --release \
+  --dart-define=MEDIMATE_API_BASE_URL=https://YOUR_STAGING_HOST
+```
+
+The output is normally under
+`build/app/outputs/flutter-apk/app-staging-release.apk`. Verify the APK
+signature and test on a device before distribution. Never place passwords,
+keystores, service-account files, or Firebase private credentials in Git or
+build logs.
+
+## v1.0 acceptance limitations
+
+- Automated tests and analysis are not a substitute for connected-device
+  smoke tests.
+- Stable HTTPS hosting, a signed APK, production Firebase configuration,
+  prescription storage readiness, and backup/restore remain release gates.
+- Local reminders are Android-only and require notification permission.
+- Do not present the app as medical advice or a replacement for a clinician.

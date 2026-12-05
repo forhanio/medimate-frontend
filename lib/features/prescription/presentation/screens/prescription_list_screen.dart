@@ -1,3 +1,6 @@
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 
@@ -15,11 +18,13 @@ class PrescriptionListScreen extends StatefulWidget {
     this.initialPatientId,
     this.patientApiService,
     this.prescriptionApiService,
+    this.pickFile,
   });
 
   final String? initialPatientId;
   final PatientApiService? patientApiService;
   final PrescriptionApiService? prescriptionApiService;
+  final Future<PlatformFile?> Function()? pickFile;
 
   @override
   State<PrescriptionListScreen> createState() => _PrescriptionListScreenState();
@@ -46,6 +51,7 @@ class _PrescriptionListScreenState extends State<PrescriptionListScreen> {
 
   bool _loadingPatients = true;
   bool _loadingPrescriptions = false;
+  bool _uploading = false;
 
   int _requestGeneration = 0;
 
@@ -177,16 +183,98 @@ class _PrescriptionListScreenState extends State<PrescriptionListScreen> {
   }
 
   Future<void> _refresh() async {
-    if (_loadingPatients) return;
+    if (_loadingPatients || _uploading) return;
 
     if (_patientError != null || _patients.isEmpty) {
       await _loadPatients();
       return;
     }
-
     final patientId = _selectedPatientId;
     if (patientId != null) {
       await _loadPrescriptions(patientId);
+    }
+  }
+
+  static Future<PlatformFile?> _pickPrescriptionFile() {
+    return FilePicker.pickFile(
+      type: FileType.custom,
+      allowedExtensions: const ['pdf', 'jpg', 'jpeg', 'png'],
+    );
+  }
+
+  static Future<Uint8List> _readPrescriptionBytes(PlatformFile file) async {
+    final size = await file.length();
+    if (size == null ||
+        size <= 0 ||
+        size > PrescriptionApiService.maxDocumentBytes) {
+      throw const FormatException(
+        'Prescription files must be between 1 byte and 10 MiB.',
+      );
+    }
+
+    final buffer = BytesBuilder(copy: false);
+    var total = 0;
+    await for (final chunk in file.readAsByteStream()) {
+      if (chunk.length > PrescriptionApiService.maxDocumentBytes - total) {
+        throw const FormatException(
+          'Prescription files must be 10 MiB or smaller.',
+        );
+      }
+      total += chunk.length;
+      buffer.add(chunk);
+    }
+    if (total != size) {
+      throw const FormatException('Could not read the selected file.');
+    }
+    return buffer.takeBytes();
+  }
+
+  String _uploadError(Object error) {
+    if (error is FormatException) return error.message.toString();
+    if (error is DioException) {
+      return switch (error.response?.statusCode) {
+        400 || 415 => 'Choose a valid PDF, JPEG, or PNG prescription.',
+        401 => 'Session expired. Please sign in again.',
+        403 => 'Email verification is required.',
+        404 => 'Prescription upload is disabled until private storage is configured.',
+        409 => 'Synchronize your account before uploading.',
+        413 => 'Prescription files must be 10 MiB or smaller.',
+        422 => 'The prescription file could not be validated.',
+        503 => 'Prescription storage is unavailable. Please retry.',
+        _ => 'Unable to upload prescription. Please retry.',
+      };
+    }
+    return 'Unable to upload prescription. Please retry.';
+  }
+
+  Future<void> _pickAndUpload() async {
+    final patientId = _selectedPatientId;
+    if (patientId == null || _uploading || _loadingPrescriptions) return;
+
+    try {
+      final file = await (widget.pickFile ?? _pickPrescriptionFile)();
+      if (!mounted || file == null) return;
+      final bytes = await _readPrescriptionBytes(file);
+      if (!mounted) return;
+
+      setState(() => _uploading = true);
+      final uploaded = await _prescriptionService.uploadPrescription(
+        patientId: patientId,
+        fileName: file.name,
+        bytes: bytes,
+      );
+      if (!mounted) return;
+      await _loadPrescriptions(patientId);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${uploaded.originalFilename} uploaded.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(_uploadError(error))));
+    } finally {
+      if (mounted) setState(() => _uploading = false);
     }
   }
 
@@ -215,7 +303,7 @@ class _PrescriptionListScreenState extends State<PrescriptionListScreen> {
         actions: [
           IconButton(
             tooltip: 'Refresh Prescriptions',
-            onPressed: _loadingPatients || _loadingPrescriptions
+            onPressed: _loadingPatients || _loadingPrescriptions || _uploading
                 ? null
                 : _refresh,
             icon: const Icon(Icons.refresh),
@@ -223,6 +311,21 @@ class _PrescriptionListScreenState extends State<PrescriptionListScreen> {
         ],
       ),
       body: _buildBody(),
+      floatingActionButton: _selectedPatientId == null
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: _uploading || _loadingPatients || _loadingPrescriptions
+                  ? null
+                  : _pickAndUpload,
+              icon: _uploading
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.upload_file_outlined),
+              label: Text(_uploading ? 'Uploading...' : 'Upload prescription'),
+            ),
     );
   }
 
@@ -273,7 +376,7 @@ class _PrescriptionListScreenState extends State<PrescriptionListScreen> {
                   ),
                 )
                 .toList(),
-            onChanged: _selectPatient,
+            onChanged: _uploading ? null : _selectPatient,
           ),
         ),
         Expanded(

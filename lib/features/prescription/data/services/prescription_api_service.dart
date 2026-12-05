@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
+
 import '../../../../core/network/api_client.dart';
 import '../models/prescription_model.dart';
 
@@ -50,6 +52,92 @@ class PrescriptionApiService {
     }
 
     return PrescriptionModel.fromJson(_record(body['data']));
+  }
+
+  Future<PrescriptionModel> uploadPrescription({
+    required String patientId,
+    required String fileName,
+    required Uint8List bytes,
+  }) async {
+    if (patientId.trim().isEmpty) {
+      throw ArgumentError.value(patientId, 'patientId');
+    }
+    if (bytes.isEmpty || bytes.length > maxDocumentBytes) {
+      throw const FormatException('Prescription file size is invalid');
+    }
+    final mimeType = _mimeType(fileName);
+    if (!_matchesSignature(bytes, mimeType)) {
+      throw const FormatException('Prescription file contents are invalid');
+    }
+
+    final form = FormData.fromMap({
+      'patient_id': patientId,
+      'file': MultipartFile.fromBytes(
+        bytes,
+        filename: fileName,
+        contentType: _contentType(mimeType),
+      ),
+    });
+    final response = await _client.post('/api/prescriptions', data: form);
+    final body = _responseBody(response.data);
+    if (body['success'] != true) {
+      throw const FormatException('Invalid prescription upload response');
+    }
+    final uploaded = PrescriptionModel.fromJson(_record(body['data']));
+    if (uploaded.patientProfileId != patientId ||
+        uploaded.fileSizeBytes != bytes.length ||
+        uploaded.mimeType.toLowerCase() != mimeType) {
+      throw const FormatException('Prescription upload metadata mismatch');
+    }
+    return uploaded;
+  }
+
+  static String _mimeType(String fileName) {
+    final extension = fileName.split('.').last.toLowerCase();
+    return switch (extension) {
+      'pdf' => 'application/pdf',
+      'jpg' || 'jpeg' => 'image/jpeg',
+      'png' => 'image/png',
+      _ => throw const FormatException('Unsupported prescription file type'),
+    };
+  }
+
+  static DioMediaType _contentType(String mimeType) {
+    final parts = mimeType.split('/');
+    return DioMediaType(parts[0], parts[1]);
+  }
+
+  static bool _matchesSignature(Uint8List bytes, String mimeType) {
+    switch (mimeType) {
+      case 'application/pdf':
+        return bytes.length >= 5 &&
+            bytes[0] == 0x25 &&
+            bytes[1] == 0x50 &&
+            bytes[2] == 0x44 &&
+            bytes[3] == 0x46 &&
+            bytes[4] == 0x2D;
+      case 'image/jpeg':
+        return bytes.length >= 4 &&
+            bytes[0] == 0xFF &&
+            bytes[1] == 0xD8 &&
+            bytes[2] == 0xFF &&
+            bytes[bytes.length - 2] == 0xFF &&
+            bytes.last == 0xD9;
+      case 'image/png':
+        const signature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+        return bytes.length >= 33 &&
+            signature.indexed.every((entry) => bytes[entry.$1] == entry.$2) &&
+            bytes[8] == 0 &&
+            bytes[9] == 0 &&
+            bytes[10] == 0 &&
+            bytes[11] == 13 &&
+            bytes[12] == 0x49 &&
+            bytes[13] == 0x48 &&
+            bytes[14] == 0x44 &&
+            bytes[15] == 0x52;
+      default:
+        return false;
+    }
   }
 
   static Map<String, dynamic> _responseBody(Object? value) {

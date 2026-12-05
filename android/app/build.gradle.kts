@@ -1,3 +1,4 @@
+import java.util.Properties
 plugins {
     id("com.android.application")
     // START: FlutterFire Configuration
@@ -6,6 +7,21 @@ plugins {
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+// MediMate embedded Maps: read a local, untracked API key (never commit it).
+val medimateMapsProperties = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.isFile) file.inputStream().use { load(it) }
+}
+val medimateMapsApiKey = medimateMapsProperties.getProperty("MEDIMATE_MAPS_API_KEY", "NOT_CONFIGURED")
+
+val medimateSigningProperties = Properties().apply {
+    val file = rootProject.file("key.properties")
+    if (file.isFile) {
+        file.inputStream().use { load(it) }
+    }
+}
+
 
 android {
     namespace = "com.forhan.medimate_app"
@@ -18,6 +34,8 @@ android {
     }
 
     defaultConfig {
+        manifestPlaceholders["MEDIMATE_MAPS_API_KEY"] = medimateMapsApiKey
+
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.forhan.medimate_app"
         // You can update the following values to match your application needs.
@@ -32,12 +50,46 @@ android {
         versionName = flutter.versionName
     }
 
+
+    signingConfigs {
+        create("medimateRelease") {
+            val storePath = medimateSigningProperties.getProperty("storeFile")
+                ?: error("Missing release signing storeFile")
+
+            storeFile = file(storePath)
+            storePassword =
+                medimateSigningProperties.getProperty("storePassword")
+            keyAlias =
+                medimateSigningProperties.getProperty("keyAlias")
+            keyPassword =
+                medimateSigningProperties.getProperty("keyPassword")
+        }
+    }
+
+
+    flavorDimensions += "environment"
+
+    productFlavors {
+        create("production") {
+            dimension = "environment"
+        }
+
+        create("staging") {
+            dimension = "environment"
+            applicationIdSuffix = ".staging"
+            versionNameSuffix = "-staging"
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Release builds require the local signing properties and keystore.
+            signingConfig = signingConfigs.getByName("medimateRelease")
         }
+    }
+
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
     }
 }
 
@@ -49,4 +101,13 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.18.1")
+}
+
+tasks.matching { it.name == "packageStagingDebugUnitTestForUnitTest" }.configureEach {
+    dependsOn("copyFlutterAssetsStagingDebug")
 }

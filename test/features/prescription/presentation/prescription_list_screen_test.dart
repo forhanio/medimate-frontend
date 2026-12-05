@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -14,6 +16,31 @@ class MockPatientApiService extends Mock implements PatientApiService {}
 
 class MockPrescriptionApiService extends Mock
     implements PrescriptionApiService {}
+
+final class FakePickedFile extends PlatformFile {
+  FakePickedFile(this.name, this._bytes);
+
+  @override
+  final String name;
+  final Uint8List _bytes;
+
+  @override
+  Future<int?> length() async => _bytes.length;
+
+  @override
+  int? lengthSync() => _bytes.length;
+
+  @override
+  Future<Uint8List> readAsBytes() async => _bytes;
+
+  @override
+  Stream<Uint8List> readAsByteStream() async* {
+    yield _bytes;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
   late MockPatientApiService patients;
@@ -30,13 +57,14 @@ void main() {
   PrescriptionModel prescription(
     String id,
     String patientId,
-    String filename,
-  ) => PrescriptionModel(
+    String filename, {
+    int fileSize = 614,
+  }) => PrescriptionModel(
     id: id,
     patientProfileId: patientId,
     originalFilename: filename,
     mimeType: 'application/pdf',
-    fileSizeBytes: 614,
+    fileSizeBytes: fileSize,
     createdAt: DateTime.utc(2026, 11, 19),
   );
 
@@ -56,6 +84,7 @@ void main() {
   setUp(() {
     patients = MockPatientApiService();
     prescriptions = MockPrescriptionApiService();
+    registerFallbackValue(Uint8List(0));
   });
 
   testWidgets('shows prescriptions for the selected patient', (tester) async {
@@ -88,6 +117,51 @@ void main() {
 
     expect(find.text('No prescriptions yet'), findsOneWidget);
     expect(find.text('Retry'), findsOneWidget);
+  });
+
+  testWidgets('selects and uploads a validated prescription file', (
+    tester,
+  ) async {
+    when(() => patients.getPatients())
+        .thenAnswer((_) async => [patient('patient-1', 'QA')]);
+    when(() => prescriptions.getPrescriptions(patientId: 'patient-1'))
+        .thenAnswer((_) async => <PrescriptionModel>[]);
+    when(
+      () => prescriptions.uploadPrescription(
+        patientId: 'patient-1',
+        fileName: 'synthetic.pdf',
+        bytes: any(named: 'bytes'),
+      ),
+    ).thenAnswer(
+      (_) async =>
+          prescription('rx-new', 'patient-1', 'synthetic.pdf', fileSize: 5),
+    );
+
+    final file = FakePickedFile(
+      'synthetic.pdf',
+      Uint8List.fromList([0x25, 0x50, 0x44, 0x46, 0x2D]),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PrescriptionListScreen(
+          patientApiService: patients,
+          prescriptionApiService: prescriptions,
+          pickFile: () async => file,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Upload prescription'));
+    await tester.pumpAndSettle();
+
+    verify(
+      () => prescriptions.uploadPrescription(
+        patientId: 'patient-1',
+        fileName: 'synthetic.pdf',
+        bytes: any(named: 'bytes'),
+      ),
+    ).called(1);
+    expect(find.text('synthetic.pdf uploaded.'), findsOneWidget);
   });
 
   testWidgets('shows patient empty state without requesting prescriptions', (

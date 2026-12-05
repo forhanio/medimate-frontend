@@ -61,4 +61,17 @@ class PatientApiService {
 
     return PatientModel.fromJson(_readData(response.data));
   }
+
+  Future<void> deleteFamilyMember(String id) async {
+    final response = await _client.delete(
+      '/api/patients/${Uri.encodeComponent(id)}',
+    );
+    final body = response.data;
+    if (body is! Map<String, dynamic> ||
+        body['success'] != true ||
+        body['data'] is! Map<String, dynamic> ||
+        (body['data'] as Map<String, dynamic>)['id'] != id) {
+      throw const FormatException('Invalid patient deletion response');
+    }
+  }
 }

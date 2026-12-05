@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/routing/app_routes.dart';
+import '../../../../core/network/api_client.dart';
+import '../../data/services/auth_api_service.dart';
 import '../../data/services/firebase_auth_service.dart';
 import '../../data/utils/auth_error_mapper.dart';
 
@@ -26,6 +28,9 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
 
   bool _isLoading = false;
   bool _isVerified = false;
+  late final AuthApiService _authApi = AuthApiService(
+    ApiClient(authService: _authService),
+  );
 
   void _showMessage(String message) {
     if (!mounted) return;
@@ -56,6 +61,15 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
       setState(() => _isVerified = verified);
 
       if (verified) {
+        // Refresh the token so backend verified-email middleware sees the update.
+        await _authService.currentUser!.getIdToken(true);
+        await _authApi.syncMe();
+        final pendingUsername = _authService.currentUser?.displayName?.trim();
+        if (pendingUsername != null &&
+            RegExp(r'^[a-zA-Z0-9_]{3,50}$').hasMatch(pendingUsername)) {
+          await _authApi.claimUsername(pendingUsername);
+        }
+        if (!mounted) return;
         widget.onVerificationRefreshed?.call();
         if (!mounted) return;
       }
@@ -160,6 +174,12 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
                   ),
                 ],
                 const SizedBox(height: 12),
+                if (_isVerified) ...[
+                  FilledButton(
+                    onPressed: _isLoading ? null : _checkVerification,
+                    child: const Text('Complete Account Setup / Retry'),
+                  ),
+                ],
                 TextButton(
                   onPressed: _isLoading ? null : _signOut,
                   child: const Text('Sign Out'),

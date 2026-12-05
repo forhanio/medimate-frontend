@@ -2,6 +2,9 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../core/network/api_client.dart';
+import '../../../reminders/data/android_dose_notifications.dart';
+import '../widgets/todays_doses_panel.dart';
+import '../widgets/todays_dose_tracking_panel.dart';
 import '../../../auth/data/services/auth_api_service.dart';
 
 import 'package:go_router/go_router.dart';
@@ -120,6 +123,12 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() => _isSigningOut = true);
 
     try {
+      // Cancel local reminders before another account signs in.
+      try {
+        await const AndroidDoseNotifications().clear();
+      } catch (_) {
+        // Logout must not be blocked by a notification subsystem failure.
+      }
       await _authService.logout();
 
       if (!mounted) return;
@@ -166,74 +175,117 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.medication_outlined,
-                size: 80,
-                color: colorScheme.primary,
-              ),
-              const SizedBox(height: 20),
-              Text(
-                'Welcome to MediMate',
-                style: Theme.of(context).textTheme.headlineSmall
-                    ?.copyWith(fontWeight: FontWeight.bold),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 10),
-              Text(
-                'Your Medicine Management Companion',
-                style: Theme.of(context).textTheme.bodyLarge,
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'Medicine reminders and dose tracking coming soon.',
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 24),
-              FilledButton.icon(
-                onPressed: _isCheckingBackend ? null : _verifyBackend,
-                icon: _isCheckingBackend
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.cloud_done_outlined),
-                label: Text(
-                  _isCheckingBackend
-                      ? 'Verifying connection...'
-                      : 'Verify Backend Connection',
+      body: SingleChildScrollView(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.medication_outlined,
+                  size: 80,
+                  color: colorScheme.primary,
                 ),
-              ),
-              const SizedBox(height: 12),
-              FilledButton.tonalIcon(
-                onPressed: () => context.push(AppRoutes.patients),
-                icon: const Icon(Icons.people_outline),
-                label: const Text('My Patients'),
-              ),
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                onPressed: _isSyncingProfile ? null : _syncProfile,
-                icon: _isSyncingProfile
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.person_outline),
-                label: Text(
-                  _isSyncingProfile
-                      ? 'Synchronizing profile...'
-                      : 'Sync My Profile',
+                const SizedBox(height: 20),
+                Text(
+                  'Welcome to MediMate',
+                  style: Theme.of(context).textTheme.headlineSmall
+                      ?.copyWith(fontWeight: FontWeight.bold),
+                  textAlign: TextAlign.center,
                 ),
-              ),
-            ],
+                const SizedBox(height: 10),
+                Text(
+                  'Your Medicine Management Companion',
+                  style: Theme.of(context).textTheme.bodyLarge,
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 16),
+                const SizedBox(width: 520, child: TodaysDosesPanel()),
+                const SizedBox(height: 12),
+                const SizedBox(width: 520, child: TodaysDoseTrackingPanel()),
+                const SizedBox(height: 24),
+                FilledButton.icon(
+                  onPressed: _isCheckingBackend ? null : _verifyBackend,
+                  icon: _isCheckingBackend
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.cloud_done_outlined),
+                  label: Text(
+                    _isCheckingBackend
+                        ? 'Verifying connection...'
+                        : 'Verify Backend Connection',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                FilledButton.tonalIcon(
+                  onPressed: () => context.push(AppRoutes.patients),
+                  icon: const Icon(Icons.people_outline),
+                  label: const Text('My Patients'),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: () => context.push(AppRoutes.pharmacies),
+                  icon: const Icon(Icons.local_pharmacy_outlined),
+                  label: const Text('Find Pharmacies'),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: () => context.push(AppRoutes.community),
+                  icon: const Icon(Icons.forum_outlined),
+                  label: const Text('Community'),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: () => context.push(AppRoutes.profile),
+                  icon: const Icon(Icons.account_circle_outlined),
+                  label: const Text('My Profile'),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: () => context.push(AppRoutes.family),
+                  icon: const Icon(Icons.family_restroom),
+                  label: const Text('My Family'),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: () => context.push(AppRoutes.reports),
+                  icon: const Icon(Icons.bar_chart_outlined),
+                  label: const Text('Medication Reports'),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: () => context.push(AppRoutes.healthAssistant),
+                  icon: const Icon(Icons.health_and_safety_outlined),
+                  label: const Text('AI Health Assistant'),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: () => context.push(AppRoutes.adminDashboard),
+                  icon: const Icon(Icons.admin_panel_settings_outlined),
+                  label: const Text('Admin Dashboard'),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: _isSyncingProfile ? null : _syncProfile,
+                  icon: _isSyncingProfile
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.person_outline),
+                  label: Text(
+                    _isSyncingProfile
+                        ? 'Synchronizing profile...'
+                        : 'Sync My Profile',
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

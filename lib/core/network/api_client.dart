@@ -121,6 +121,23 @@ class ApiClient {
     );
   }
 
+  /// Opens an authenticated SSE stream without Dio's ordinary receive timeout.
+  /// Caller MUST cancel the supplied token on screen disposal.
+  Future<Response<ResponseBody>> getEventStream(
+    String path, {
+    required CancelToken cancelToken,
+  }) {
+    return _dio.get<ResponseBody>(
+      path,
+      cancelToken: cancelToken,
+      options: Options(
+        responseType: ResponseType.stream,
+        receiveTimeout: Duration.zero,
+        headers: {'Accept': 'text/event-stream', 'Cache-Control': 'no-cache'},
+      ),
+    );
+  }
+
   Future<Response<dynamic>> get(String path) {
     return _dio.get<dynamic>(path);
   }
@@ -131,5 +148,13 @@ class ApiClient {
 
   Future<Response<dynamic>> patch(String path, {Object? data}) {
     return _dio.patch<dynamic>(path, data: data);
+  }
+
+  Future<Response<dynamic>> put(String path, {Object? data}) {
+    return _dio.put<dynamic>(path, data: data);
+  }
+
+  Future<Response<dynamic>> delete(String path) {
+    return _dio.delete<dynamic>(path);
   }
 }

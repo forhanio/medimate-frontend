@@ -13,6 +13,13 @@ class AuthInterceptor extends Interceptor {
     RequestInterceptorHandler handler,
   ) async {
     try {
+      // Public username availability must work before sign-in.
+      // All other requests still require a Firebase ID token.
+      if (options.method.toUpperCase() == 'GET' &&
+          options.uri.path == '/api/auth/username-availability') {
+        return handler.next(options);
+      }
+
       final token = await _authService.getIdToken();
 
       if (token == null || token.isEmpty) {

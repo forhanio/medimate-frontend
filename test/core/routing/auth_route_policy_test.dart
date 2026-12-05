@@ -82,6 +82,50 @@ void main() {
       );
     });
 
+    test('verified user can access AI health assistant', () {
+      expect(
+        AuthRoutePolicy.redirect(
+          location: AppRoutes.healthAssistant,
+          isSignedIn: true,
+          isEmailVerified: true,
+        ),
+        isNull,
+      );
+    });
+
+    test('signed-out user cannot access AI health assistant', () {
+      expect(
+        AuthRoutePolicy.redirect(
+          location: AppRoutes.healthAssistant,
+          isSignedIn: false,
+          isEmailVerified: false,
+        ),
+        AppRoutes.login,
+      );
+    });
+
+    test('verified user can open the admin dashboard route', () {
+      expect(
+        AuthRoutePolicy.redirect(
+          location: AppRoutes.adminDashboard,
+          isSignedIn: true,
+          isEmailVerified: true,
+        ),
+        isNull,
+      );
+    });
+
+    test('signed-out user cannot access the admin dashboard route', () {
+      expect(
+        AuthRoutePolicy.redirect(
+          location: AppRoutes.adminDashboard,
+          isSignedIn: false,
+          isEmailVerified: false,
+        ),
+        AppRoutes.login,
+      );
+    });
+
     test('verified user is redirected away from login', () {
       expect(
         AuthRoutePolicy.redirect(

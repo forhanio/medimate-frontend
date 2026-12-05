@@ -24,6 +24,8 @@ Map<String, dynamic> medicineRecord() => {
   'strength': '100 mg',
   'dosage_form': 'Tablet',
   'stock_quantity': '3.125',
+  'refill_threshold': '5.000',
+  'refill_needed': true,
   'stock_unit': 'tablets',
   'instructions': 'Synthetic QA only',
   'is_active': true,
@@ -102,7 +104,7 @@ void main() {
       'Synthetic Medicine',
     );
     await tester.enterText(find.byType(TextFormField).at(3), '3.1234');
-    await tester.enterText(find.byType(TextFormField).at(4), 'tablets');
+    await tester.enterText(find.byType(TextFormField).at(5), 'tablets');
 
     await tester.ensureVisible(save);
     await tester.tap(save);
@@ -145,8 +147,9 @@ void main() {
     expect(fields[1].controller!.text, '100 mg');
     expect(fields[2].controller!.text, 'Tablet');
     expect(fields[3].controller!.text, '3.125');
-    expect(fields[4].controller!.text, 'tablets');
-    expect(fields[5].controller!.text, 'Synthetic QA only');
+    expect(fields[4].controller!.text, '5.000');
+    expect(fields[5].controller!.text, 'tablets');
+    expect(fields[6].controller!.text, 'Synthetic QA only');
   });
 
   testWidgets('create API failure preserves entered form values', (
@@ -189,7 +192,7 @@ void main() {
       find.byType(TextFormField).at(0),
       'Synthetic Retry Medicine',
     );
-    await tester.enterText(find.byType(TextFormField).at(4), 'tablets');
+    await tester.enterText(find.byType(TextFormField).at(5), 'tablets');
 
     final save = find.widgetWithText(FilledButton, 'Add Medicine');
 

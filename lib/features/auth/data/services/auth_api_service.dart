@@ -41,6 +41,41 @@ class AuthApiService {
     return id;
   }
 
+  Future<bool> checkUsernameAvailability(String username) async {
+    final response = await _apiClient.get(
+      '/api/auth/username-availability?username=${Uri.encodeQueryComponent(username)}',
+    );
+    final body = response.data;
+    if (body is! Map<String, dynamic> ||
+        body['success'] != true ||
+        body['data'] is! Map<String, dynamic>) {
+      throw const FormatException('Invalid username availability response');
+    }
+    final data = body['data'] as Map<String, dynamic>;
+    if (data['username'] != username || data['available'] is! bool) {
+      throw const FormatException('Invalid username availability data');
+    }
+    return data['available'] as bool;
+  }
+
+  Future<String> claimUsername(String username) async {
+    final response = await _apiClient.patch(
+      '/api/auth/username',
+      data: {'username': username},
+    );
+    final body = response.data;
+    if (body is! Map<String, dynamic> ||
+        body['success'] != true ||
+        body['data'] is! Map<String, dynamic>) {
+      throw const FormatException('Invalid username claim response');
+    }
+    final data = body['data'] as Map<String, dynamic>;
+    if (data['username'] is! String || data['username'] != username) {
+      throw const FormatException('Username claim was not confirmed');
+    }
+    return data['username'] as String;
+  }
+
   Future<AuthenticatedUser> getMe() async {
     final response = await _apiClient.get('/api/auth/me');
     final body = response.data;

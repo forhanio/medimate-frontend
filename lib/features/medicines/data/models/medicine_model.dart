@@ -6,6 +6,8 @@ class MedicineModel {
     required this.stockQuantity,
     required this.stockUnit,
     required this.isActive,
+    required this.refillNeeded,
+    this.refillThreshold,
     this.strength,
     this.dosageForm,
     this.instructions,
@@ -17,6 +19,8 @@ class MedicineModel {
   final String stockQuantity;
   final String stockUnit;
   final bool isActive;
+  final String? refillThreshold;
+  final bool refillNeeded;
   final String? strength;
   final String? dosageForm;
   final String? instructions;
@@ -46,10 +50,14 @@ class MedicineModel {
 
     final quantity = json['stock_quantity'];
     final active = json['is_active'];
+    final threshold = optionalString('refill_threshold');
+    final refillNeeded = json['refill_needed'];
 
     if (quantity is! String ||
         double.tryParse(quantity) == null ||
-        active is! bool) {
+        active is! bool ||
+        refillNeeded is! bool ||
+        (threshold != null && double.tryParse(threshold) == null)) {
       throw const FormatException('Invalid medicine stock or active status');
     }
 
@@ -63,6 +71,8 @@ class MedicineModel {
       stockUnit: requiredString('stock_unit'),
       instructions: optionalString('instructions'),
       isActive: active,
+      refillThreshold: threshold,
+      refillNeeded: refillNeeded,
     );
   }
 }
@@ -75,6 +85,7 @@ class MedicineInput {
     this.strength,
     this.dosageForm,
     this.stockQuantity = 0,
+    this.refillThreshold,
     this.instructions,
   });
 
@@ -83,6 +94,7 @@ class MedicineInput {
   final String? strength;
   final String? dosageForm;
   final num stockQuantity;
+  final num? refillThreshold;
   final String stockUnit;
   final String? instructions;
 
@@ -92,6 +104,7 @@ class MedicineInput {
     'strength': strength,
     'dosage_form': dosageForm,
     'stock_quantity': stockQuantity,
+    'refill_threshold': refillThreshold,
     'stock_unit': stockUnit.trim(),
     'instructions': instructions,
   };
@@ -101,6 +114,7 @@ class MedicineInput {
     'strength': strength,
     'dosage_form': dosageForm,
     'stock_quantity': stockQuantity,
+    'refill_threshold': refillThreshold,
     'stock_unit': stockUnit.trim(),
     'instructions': instructions,
   };

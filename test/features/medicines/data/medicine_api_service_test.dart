@@ -26,6 +26,8 @@ Map<String, dynamic> medicineRecord({
   'strength': '100 mg',
   'dosage_form': 'Tablet',
   'stock_quantity': '20.000',
+  'refill_threshold': null,
+  'refill_needed': false,
   'stock_unit': 'tablets',
   'instructions': null,
   'is_active': active,

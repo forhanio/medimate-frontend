@@ -31,6 +31,7 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
   final _strengthController = TextEditingController();
   final _dosageFormController = TextEditingController();
   final _stockController = TextEditingController(text: '0');
+  final _refillThresholdController = TextEditingController();
   final _unitController = TextEditingController();
   final _instructionsController = TextEditingController();
 
@@ -58,6 +59,7 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
     _strengthController.dispose();
     _dosageFormController.dispose();
     _stockController.dispose();
+    _refillThresholdController.dispose();
     _unitController.dispose();
     _instructionsController.dispose();
     super.dispose();
@@ -113,6 +115,7 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
       _strengthController.text = medicine.strength ?? '';
       _dosageFormController.text = medicine.dosageForm ?? '';
       _stockController.text = medicine.stockQuantity;
+      _refillThresholdController.text = medicine.refillThreshold ?? '';
       _unitController.text = medicine.stockUnit;
       _instructionsController.text = medicine.instructions ?? '';
     } catch (error) {
@@ -161,6 +164,12 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
     return null;
   }
 
+  String? _validateRefillThreshold(String? value) {
+    final text = value?.trim() ?? '';
+    if (text.isEmpty) return null;
+    return _validateStock(text);
+  }
+
   String? _validateOptional(String? value, int limit) {
     if ((value?.trim().length ?? 0) > limit) {
       return 'Maximum $limit characters.';
@@ -172,6 +181,11 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
   String? _optionalText(String value) {
     final text = value.trim();
     return text.isEmpty ? null : text;
+  }
+
+  num? _optionalNumber(String value) {
+    final text = value.trim();
+    return text.isEmpty ? null : num.parse(text);
   }
 
   Future<void> _saveMedicine() async {
@@ -190,6 +204,7 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
         strength: _optionalText(_strengthController.text),
         dosageForm: _optionalText(_dosageFormController.text),
         stockQuantity: num.parse(_stockController.text.trim()),
+        refillThreshold: _optionalNumber(_refillThresholdController.text),
         stockUnit: _unitController.text.trim(),
         instructions: _optionalText(_instructionsController.text),
       );
@@ -264,6 +279,17 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
             ),
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             validator: _validateStock,
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            controller: _refillThresholdController,
+            decoration: const InputDecoration(
+              labelText: 'Refill Alert Threshold (optional)',
+              hintText: 'Alert when stock reaches this amount',
+              border: OutlineInputBorder(),
+            ),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            validator: _validateRefillThreshold,
           ),
           const SizedBox(height: 12),
           TextFormField(

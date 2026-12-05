@@ -144,6 +144,27 @@ void main() {
       expect(patient.displayName, 'Updated Test');
     });
 
+    test('DELETE family member validates the returned record ID', () async {
+      String? method;
+      String? path;
+
+      final service = makeService(
+        inspect: (options) {
+          method = options.method;
+          path = options.path;
+        },
+        responseData: {
+          'success': true,
+          'data': {'id': patientId},
+        },
+      );
+
+      await service.deleteFamilyMember(patientId);
+
+      expect(method, 'DELETE');
+      expect(path, '/api/patients/$patientId');
+    });
+
     test('rejects malformed patient list response', () async {
       final service = makeService(
         inspect: (_) {},

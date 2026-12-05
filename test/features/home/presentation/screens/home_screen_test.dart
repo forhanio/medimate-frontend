@@ -69,6 +69,10 @@ void main() {
       ),
     );
 
+    await tester.ensureVisible(find.text('Verify Backend Connection'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Verify Backend Connection'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Verify Backend Connection'));
 
     await tester.pumpAndSettle();
@@ -96,6 +100,8 @@ void main() {
       ),
     );
 
+    await tester.ensureVisible(find.text('Sync My Profile'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Sync My Profile'));
     await tester.pumpAndSettle();
 

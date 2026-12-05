@@ -3,8 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:medimate_app/core/network/api_client.dart';
 import 'package:medimate_app/features/auth/data/services/firebase_auth_service.dart';
+import 'package:medimate_app/features/medicines/data/models/medicine_model.dart';
 import 'package:medimate_app/features/medicines/data/services/medicine_api_service.dart';
 import 'package:medimate_app/features/medicines/presentation/screens/medicine_list_screen.dart';
+import 'package:medimate_app/features/reminders/data/refill_alert_sync_service.dart';
 
 class FakeMedicineAuthService implements FirebaseAuthService {
   @override
@@ -12,6 +14,23 @@ class FakeMedicineAuthService implements FirebaseAuthService {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class FakeRefillAlertSyncService extends RefillAlertSyncService {
+  FakeRefillAlertSyncService() : super();
+
+  final syncedPatients = <String>[];
+  final syncedMedicineIds = <String>[];
+
+  @override
+  Future<int> synchronize({
+    required String patientId,
+    required Iterable<MedicineModel> medicines,
+  }) async {
+    syncedPatients.add(patientId);
+    syncedMedicineIds.addAll(medicines.map((medicine) => medicine.id));
+    return 0;
+  }
 }
 
 const patientId = '123e4567-e89b-42d3-a456-426614174000';
@@ -28,6 +47,8 @@ Map<String, dynamic> medicineRecord({
   'strength': '100 mg',
   'dosage_form': 'Tablet',
   'stock_quantity': stock,
+  'refill_threshold': null,
+  'refill_needed': false,
   'stock_unit': 'tablets',
   'instructions': null,
   'is_active': active,
@@ -79,8 +100,9 @@ void rejectRequest(
 
 Future<void> mountMedicineList(
   WidgetTester tester,
-  MedicineApiService service,
-) async {
+  MedicineApiService service, {
+  RefillAlertSyncService? refillAlertSyncService,
+}) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(1000, 1600);
 
@@ -91,7 +113,11 @@ Future<void> mountMedicineList(
 
   await tester.pumpWidget(
     MaterialApp(
-      home: MedicineListScreen(patientId: patientId, apiService: service),
+      home: MedicineListScreen(
+        patientId: patientId,
+        apiService: service,
+        refillAlertSyncService: refillAlertSyncService,
+      ),
     ),
   );
 
@@ -156,6 +182,53 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Refresh'), findsOneWidget);
+  });
+
+  testWidgets('shows refill guidance only for medicines flagged as low stock', (
+    tester,
+  ) async {
+    final refillAlerts = FakeRefillAlertSyncService();
+    final service = createMockService(
+      onRequest: (options, handler) {
+        respondWithList(options, handler, [
+          {
+            ...medicineRecord(
+              id: 'low-stock',
+              name: 'Low Stock Medicine',
+              active: true,
+              stock: '2.000',
+            ),
+            'refill_threshold': '2.000',
+            'refill_needed': true,
+          },
+          {
+            ...medicineRecord(
+              id: 'sufficient-stock',
+              name: 'Sufficient Stock Medicine',
+              active: true,
+              stock: '3.000',
+            ),
+            'refill_threshold': '2.000',
+            'refill_needed': false,
+          },
+        ]);
+      },
+    );
+
+    await mountMedicineList(
+      tester,
+      service,
+      refillAlertSyncService: refillAlerts,
+    );
+
+    expect(
+      find.text('Refill needed: stock is at or below 2.000 tablets.'),
+      findsOneWidget,
+    );
+    expect(find.text('Low Stock Medicine'), findsOneWidget);
+    expect(find.text('Sufficient Stock Medicine'), findsOneWidget);
+    expect(refillAlerts.syncedPatients, [patientId]);
+    expect(refillAlerts.syncedMedicineIds, ['low-stock', 'sufficient-stock']);
   });
 
   testWidgets('shows access error for HTTP 404', (tester) async {

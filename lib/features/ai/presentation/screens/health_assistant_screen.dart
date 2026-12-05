@@ -21,6 +21,8 @@ class _HealthAssistantScreenState extends State<HealthAssistantScreen> {
   final List<({bool fromUser, String text})> _messages = [];
   bool _sending = false;
   bool _providerConsent = false;
+  String? _retryQuestion;
+  String? _requestError;
 
   @override
   void dispose() {
@@ -57,14 +59,18 @@ class _HealthAssistantScreenState extends State<HealthAssistantScreen> {
     return accepted == true;
   }
 
-  Future<void> _send() async {
-    final question = _question.text.trim();
+  Future<void> _send({String? retryQuestion}) async {
+    final question = (retryQuestion ?? _question.text).trim();
     if (_sending || question.isEmpty || question.length > 4000) return;
+    if (_retryQuestion != null && retryQuestion == null) return;
     if (!await _confirmProviderConsent() || !mounted) return;
 
     setState(() {
-      _messages.add((fromUser: true, text: question));
-      _question.clear();
+      if (retryQuestion == null) {
+        _messages.add((fromUser: true, text: question));
+        _question.clear();
+      }
+      _requestError = null;
       _sending = true;
     });
     try {
@@ -75,16 +81,25 @@ class _HealthAssistantScreenState extends State<HealthAssistantScreen> {
           fromUser: false,
           text: '${reply.answer}\n\n${reply.disclaimer}',
         ));
+        _retryQuestion = null;
       });
       _scrollToLatest();
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(HealthAssistantApiService.errorMessage(error))),
-      );
+      setState(() {
+        _retryQuestion = question;
+        _requestError = HealthAssistantApiService.errorMessage(error);
+      });
     } finally {
       if (mounted) setState(() => _sending = false);
     }
+  }
+
+  void _dismissRequestError() {
+    setState(() {
+      _retryQuestion = null;
+      _requestError = null;
+    });
   }
 
   void _scrollToLatest() {
@@ -168,6 +183,40 @@ class _HealthAssistantScreenState extends State<HealthAssistantScreen> {
                   },
                 ),
         ),
+        if (_requestError case final error? when _retryQuestion != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Material(
+              color: Theme.of(context).colorScheme.errorContainer,
+              borderRadius: BorderRadius.circular(12),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(error),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        FilledButton.icon(
+                          onPressed: _sending
+                              ? null
+                              : () => _send(retryQuestion: _retryQuestion),
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('Retry question'),
+                        ),
+                        const SizedBox(width: 8),
+                        TextButton(
+                          onPressed: _sending ? null : _dismissRequestError,
+                          child: const Text('Dismiss'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         SafeArea(
           top: false,
           child: Padding(
@@ -190,7 +239,7 @@ class _HealthAssistantScreenState extends State<HealthAssistantScreen> {
                 ),
                 IconButton(
                   tooltip: 'Send question',
-                  onPressed: _sending ? null : _send,
+                  onPressed: _sending || _retryQuestion != null ? null : _send,
                   icon: const Icon(Icons.send),
                 ),
               ],

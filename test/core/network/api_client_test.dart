@@ -44,6 +44,43 @@ Dio createMockDio({
 }
 
 void main() {
+  group('API base URL configuration', () {
+    test('uses loopback only for debug when no value is configured', () {
+      expect(
+        resolveApiBaseUrl(configured: '', isDebug: true),
+        'http://127.0.0.1:5000',
+      );
+    });
+
+    test('requires HTTPS outside debug mode', () {
+      expect(
+        () => resolveApiBaseUrl(
+          configured: 'http://example.test:5000',
+          isDebug: false,
+        ),
+        throwsA(isA<StateError>()),
+      );
+      expect(
+        resolveApiBaseUrl(
+          configured: ' https://api.example.test/base/ ',
+          isDebug: false,
+        ),
+        'https://api.example.test/base',
+      );
+    });
+
+    test('rejects missing production value and malformed URLs', () {
+      expect(
+        () => resolveApiBaseUrl(configured: '', isDebug: false),
+        throwsA(isA<StateError>()),
+      );
+      expect(
+        () => resolveApiBaseUrl(configured: 'api.example.test', isDebug: false),
+        throwsA(isA<ArgumentError>()),
+      );
+    });
+  });
+
   group('Authenticated API client', () {
     test('attaches Firebase Bearer token', () async {
       String? authorization;

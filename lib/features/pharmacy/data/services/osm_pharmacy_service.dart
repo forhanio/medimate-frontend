@@ -4,6 +4,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../../../../core/network/api_client.dart';
+
 /// Public OpenStreetMap data: NOT verified MediMate pharmacy records.
 class OsmPharmacy {
   const OsmPharmacy({
@@ -173,9 +175,7 @@ class OsmPharmacyService {
 
   static String get _apiBaseUrl {
     const configured = String.fromEnvironment('MEDIMATE_API_BASE_URL');
-    if (configured.isNotEmpty) return configured;
-    if (kDebugMode) return 'http://127.0.0.1:5000';
-    throw StateError('MEDIMATE_API_BASE_URL is required outside debug mode');
+    return resolveApiBaseUrl(configured: configured, isDebug: kDebugMode);
   }
 
   Future<List<OsmPharmacy>> findAround(LatLng center) async {

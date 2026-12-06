@@ -6,6 +6,31 @@ import 'package:flutter/foundation.dart';
 import '../../features/auth/data/services/firebase_auth_service.dart';
 import 'auth_interceptor.dart';
 
+String resolveApiBaseUrl({required String configured, required bool isDebug}) {
+  final baseUrl = configured.trim().isNotEmpty
+      ? configured.trim()
+      : (isDebug ? 'http://127.0.0.1:5000' : '');
+
+  if (baseUrl.isEmpty) {
+    throw StateError('MEDIMATE_API_BASE_URL is required outside debug mode');
+  }
+
+  final uri = Uri.tryParse(baseUrl);
+  if (uri == null ||
+      !uri.hasAuthority ||
+      (uri.scheme != 'http' && uri.scheme != 'https')) {
+    throw ArgumentError.value(
+      baseUrl,
+      'MEDIMATE_API_BASE_URL',
+      'Must be an absolute HTTP or HTTPS URL',
+    );
+  }
+  if (!isDebug && uri.scheme != 'https') {
+    throw StateError('HTTPS is required outside debug mode');
+  }
+  return baseUrl.replaceFirst(RegExp(r'/$'), '');
+}
+
 class ApiClient {
   ApiClient({required FirebaseAuthService authService, Dio? dio})
     : _dio = dio ?? Dio() {
@@ -13,30 +38,10 @@ class ApiClient {
       'MEDIMATE_API_BASE_URL',
       defaultValue: '',
     );
-
-    final baseUrl = configuredBaseUrl.isNotEmpty
-        ? configuredBaseUrl
-        : (kDebugMode ? 'http://127.0.0.1:5000' : '');
-
-    if (baseUrl.isEmpty) {
-      throw StateError('MEDIMATE_API_BASE_URL is required outside debug mode');
-    }
-
-    final uri = Uri.tryParse(baseUrl);
-
-    if (uri == null ||
-        !uri.hasAuthority ||
-        (uri.scheme != 'http' && uri.scheme != 'https')) {
-      throw ArgumentError.value(
-        baseUrl,
-        'MEDIMATE_API_BASE_URL',
-        'Must be an absolute HTTP or HTTPS URL',
-      );
-    }
-
-    if (!kDebugMode && uri.scheme != 'https') {
-      throw StateError('HTTPS is required outside debug mode');
-    }
+    final baseUrl = resolveApiBaseUrl(
+      configured: configuredBaseUrl,
+      isDebug: kDebugMode,
+    );
 
     _dio.options = _dio.options.copyWith(
       baseUrl: baseUrl,

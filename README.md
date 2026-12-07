@@ -1,7 +1,7 @@
 # MediMate Android Application
 
 Flutter/Dart client for MediMate medication and healthcare management. The
-Node.js API is maintained as a separate project in `../medimate_backend` in
+Node.js API is maintained as a separate project in [`../medimate_backend`](https://github.com/forhanio/medimate-backend/tree/dev) in
 the supplied combined workspace.
 
 ## Current scope
@@ -19,11 +19,11 @@ UIDs allowlisted by the backend and supports community reports and audited
 content/account moderation. TFLite medicine recognition is blocked until a
 real validated model and licensed evaluation dataset are available.
 
-See the [final submission status](../medimate_backend/docs/FINAL_SUBMISSION_STATUS.md)
+See the [final submission status](https://github.com/forhanio/medimate-backend/blob/dev/docs/FINAL_SUBMISSION_STATUS.md)
 for verified test results, feature maturity, and outstanding blockers.
 
 For a safe local development demo, start the API using the backend's
-[local demo guide](../medimate_backend/docs/LOCAL_DEMO.md). The API, Android
+[local demo guide](https://github.com/forhanio/medimate-backend/blob/dev/docs/LOCAL_DEMO.md). The API, Android
 client, and Firebase project must use the same development environment.
 Starting the API does not provide cloud hosting or make the service available
 when the developer machine is off.

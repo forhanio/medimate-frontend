@@ -22,6 +22,12 @@ real validated model and licensed evaluation dataset are available.
 See the [shared project status and release tracker](../medimate_backend/docs/PROJECT_STATUS_AND_RELEASE_READINESS.md)
 for verified test results, feature maturity, and outstanding blockers.
 
+For a safe local development demo, start the API using the backend's
+[local demo guide](../medimate_backend/docs/LOCAL_DEMO.md). The API, Android
+client, and Firebase project must use the same development environment.
+Starting the API does not provide cloud hosting or make the service available
+when the developer machine is off.
+
 ## Requirements
 
 - Flutter and Dart versions compatible with `pubspec.yaml`
@@ -73,23 +79,24 @@ Do not use a placeholder hostname for acceptance testing. Android release
 builds require HTTPS; debug builds can use local development settings, but the
 Android manifest disables cleartext network traffic.
 
-## Build a signed staging APK
+## Build signed Android artifacts
 
-The Android Gradle configuration expects local signing properties in
-`android/key.properties` and a keystore that is not committed. Provide the
-real HTTPS staging API URL:
+The build uses the existing keystore configured in `android/key.properties`.
+Place the Firebase Android configuration for the requested flavor under
+`android/app/src/<flavor>/google-services.json`. Production requires its own
+Firebase project and a matching HTTPS API. The staging package ID ends in
+`.staging`.
 
 ```bash
-flutter build apk \
-  --flavor staging \
-  --target lib/main_staging.dart \
-  --release \
-  --dart-define=MEDIMATE_API_BASE_URL=https://YOUR_STAGING_HOST
+flutter pub get
+MEDIMATE_API_BASE_URL=https://YOUR_STAGING_HOST bash scripts/build-android-release.sh staging
+MEDIMATE_API_BASE_URL=https://YOUR_PRODUCTION_HOST bash scripts/build-android-release.sh production
 ```
 
-The output is normally under
-`build/app/outputs/flutter-apk/app-staging-release.apk`. Verify the APK
-signature and test on a device before distribution. Never place passwords,
+Find the APK under `build/app/outputs/flutter-apk/` and the AAB under
+`build/app/outputs/bundle/<flavor>Release/`. Verify the APK with `apksigner
+verify` and the AAB with `jarsigner -verify`. Run the device smoke test before
+distribution. Keep passwords,
 keystores, service-account files, or Firebase private credentials in Git or
 build logs.
 

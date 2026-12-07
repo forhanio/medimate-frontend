@@ -147,8 +147,16 @@ class ApiClient {
     return _dio.get<dynamic>(path);
   }
 
-  Future<Response<dynamic>> post(String path, {Object? data}) {
-    return _dio.post<dynamic>(path, data: data);
+  Future<Response<dynamic>> post(
+    String path, {
+    Object? data,
+    Map<String, Object>? headers,
+  }) {
+    return _dio.post<dynamic>(
+      path,
+      data: data,
+      options: Options(headers: headers),
+    );
   }
 
   Future<Response<dynamic>> patch(String path, {Object? data}) {

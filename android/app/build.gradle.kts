@@ -1,3 +1,4 @@
+import groovy.json.JsonSlurper
 import java.util.Properties
 plugins {
     id("com.android.application")
@@ -21,6 +22,8 @@ val medimateSigningProperties = Properties().apply {
         file.inputStream().use { load(it) }
     }
 }
+val releaseSigningPresent = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+    .all { !medimateSigningProperties.getProperty(it).isNullOrBlank() }
 
 
 android {
@@ -53,16 +56,12 @@ android {
 
     signingConfigs {
         create("medimateRelease") {
-            val storePath = medimateSigningProperties.getProperty("storeFile")
-                ?: error("Missing release signing storeFile")
-
-            storeFile = file(storePath)
-            storePassword =
-                medimateSigningProperties.getProperty("storePassword")
-            keyAlias =
-                medimateSigningProperties.getProperty("keyAlias")
-            keyPassword =
-                medimateSigningProperties.getProperty("keyPassword")
+            if (releaseSigningPresent) {
+                storeFile = file(medimateSigningProperties.getProperty("storeFile"))
+                storePassword = medimateSigningProperties.getProperty("storePassword")
+                keyAlias = medimateSigningProperties.getProperty("keyAlias")
+                keyPassword = medimateSigningProperties.getProperty("keyPassword")
+            }
         }
     }
 
@@ -110,4 +109,30 @@ dependencies {
 
 tasks.matching { it.name == "packageStagingDebugUnitTestForUnitTest" }.configureEach {
     dependsOn("copyFlutterAssetsStagingDebug")
+}
+
+tasks.matching { it.name == "preStagingReleaseBuild" || it.name == "preProductionReleaseBuild" }.configureEach {
+    doFirst {
+        check(releaseSigningPresent) { "Android release signing requires android/key.properties" }
+    }
+}
+
+tasks.matching {
+    it.name == "processProductionReleaseGoogleServices" ||
+        it.name == "processProductionProfileGoogleServices"
+}.configureEach {
+    doFirst {
+        val productionConfig = file("src/production/google-services.json")
+        check(productionConfig.isFile) { "Production requires android/app/src/production/google-services.json" }
+        fun projectId(config: File): String? {
+            val data = JsonSlurper().parse(config) as? Map<*, *>
+            return (data?.get("project_info") as? Map<*, *>)?.get("project_id") as? String
+        }
+        val productionProject = projectId(productionConfig)
+        val nonProductionProjects = listOf(file("google-services.json"), file("src/staging/google-services.json"))
+            .filter { it.isFile }.map { projectId(it) }
+        check(!productionProject.isNullOrBlank() && productionProject !in nonProductionProjects) {
+            "Production must use its own Firebase project"
+        }
+    }
 }

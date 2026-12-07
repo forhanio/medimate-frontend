@@ -87,6 +87,42 @@ void main() {
     registerFallbackValue(Uint8List(0));
   });
 
+  testWidgets('confirms prescription deletion and refreshes the list', (
+    tester,
+  ) async {
+    final record = prescription('rx-1', 'patient-1', 'synthetic.pdf');
+    var deleted = false;
+    when(() => patients.getPatients())
+        .thenAnswer((_) async => [patient('patient-1', 'QA')]);
+    when(() => prescriptions.getPrescriptions(patientId: 'patient-1'))
+        .thenAnswer((_) async => deleted ? [] : [record]);
+    when(() => prescriptions.getPrescription('rx-1'))
+        .thenAnswer((_) async => record);
+    when(() => prescriptions.deletePrescription('rx-1')).thenAnswer((_) async {
+      deleted = true;
+    });
+
+    await launch(tester);
+    await tester.tap(find.byKey(const ValueKey('prescription-rx-1')));
+    await tester.pumpAndSettle();
+    final deleteButton = find.text('Delete Prescription');
+    await tester.scrollUntilVisible(deleteButton, 200);
+    await tester.tap(deleteButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    verifyNever(() => prescriptions.deletePrescription('rx-1'));
+
+    await tester.tap(deleteButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+
+    verify(() => prescriptions.deletePrescription('rx-1')).called(1);
+    expect(find.text('Prescription Details'), findsNothing);
+    expect(find.byKey(const ValueKey('prescription-rx-1')), findsNothing);
+  });
+
   testWidgets('shows prescriptions for the selected patient', (tester) async {
     when(() => patients.getPatients())
         .thenAnswer((_) async => [patient('patient-1', 'QA')]);

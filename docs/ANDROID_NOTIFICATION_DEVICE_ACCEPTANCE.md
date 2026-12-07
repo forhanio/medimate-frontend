@@ -1,8 +1,15 @@
 # Android notification device acceptance
 
-**Status: PREPARED, NOT RUN.** Robolectric tests cover native state handling;
-they do not prove Android system delivery, OEM background behavior, or
-user-facing permission flows.
+**Status: PARTIAL.** The Android 13 device accepted an isolated test APK with
+the staging reminder implementation. With notification permission withheld,
+it queued no dose alarm and emitted no refill notification. The test APK has
+its own application ID and uses synthetic local state. With Android
+permission granted, the test verified refill delivery, duplicate suppression,
+restock and re-alert, and account-switch cleanup. Android delivered one
+private dose notification after repeated synchronization of the same alarm.
+The notification was posted approximately 104 seconds after the scheduled
+time in this run. The temporary test APK was removed. The full staging Flutter
+flow, reboot, OEM battery behavior, and long-running delivery remain pending.
 
 ## Safety and prerequisites
 

@@ -54,6 +54,18 @@ class PrescriptionApiService {
     return PrescriptionModel.fromJson(_record(body['data']));
   }
 
+  Future<void> deletePrescription(String prescriptionId) async {
+    if (prescriptionId.trim().isEmpty) {
+      throw ArgumentError.value(prescriptionId, 'prescriptionId');
+    }
+    final response = await _client.delete(
+      '/api/prescriptions/${Uri.encodeComponent(prescriptionId)}',
+    );
+    if (response.statusCode != 204) {
+      throw const FormatException('Invalid prescription deletion response');
+    }
+  }
+
   Future<PrescriptionModel> uploadPrescription({
     required String patientId,
     required String fileName,

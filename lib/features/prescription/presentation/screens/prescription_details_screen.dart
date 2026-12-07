@@ -54,6 +54,11 @@ class _PrescriptionDetailsScreenState extends State<PrescriptionDetailsScreen> {
   bool _shareLoading = false;
   String? _shareMessage;
   int _shareGeneration = 0;
+  bool _deleting = false;
+  String? _deleteError;
+
+  bool get _actionInProgress =>
+      _documentLoading || _saveLoading || _shareLoading || _deleting;
 
   @override
   void initState() {
@@ -107,6 +112,8 @@ class _PrescriptionDetailsScreenState extends State<PrescriptionDetailsScreen> {
       _loading = true;
       _error = null;
       _prescription = null;
+      _deleting = false;
+      _deleteError = null;
     });
 
     try {
@@ -152,11 +159,7 @@ class _PrescriptionDetailsScreenState extends State<PrescriptionDetailsScreen> {
   Future<void> _openDocument() async {
     final prescription = _prescription;
 
-    if (prescription == null ||
-        _loading ||
-        _documentLoading ||
-        _saveLoading ||
-        _shareLoading) {
+    if (prescription == null || _loading || _actionInProgress) {
       return;
     }
 
@@ -203,11 +206,7 @@ class _PrescriptionDetailsScreenState extends State<PrescriptionDetailsScreen> {
   Future<void> _saveDocument() async {
     final prescription = _prescription;
 
-    if (prescription == null ||
-        _loading ||
-        _documentLoading ||
-        _saveLoading ||
-        _shareLoading) {
+    if (prescription == null || _loading || _actionInProgress) {
       return;
     }
 
@@ -267,11 +266,7 @@ class _PrescriptionDetailsScreenState extends State<PrescriptionDetailsScreen> {
   Future<void> _shareDocument() async {
     final prescription = _prescription;
 
-    if (prescription == null ||
-        _loading ||
-        _documentLoading ||
-        _saveLoading ||
-        _shareLoading) {
+    if (prescription == null || _loading || _actionInProgress) {
       return;
     }
 
@@ -364,6 +359,54 @@ class _PrescriptionDetailsScreenState extends State<PrescriptionDetailsScreen> {
     }
   }
 
+  Future<void> _deletePrescription() async {
+    final prescription = _prescription;
+    if (prescription == null || _loading || _actionInProgress) return;
+    final generation = _requestGeneration;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete prescription?'),
+        content: const Text(
+          'The prescription and its stored document will be removed.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || generation != _requestGeneration || confirmed != true) {
+      return;
+    }
+
+    setState(() {
+      _deleting = true;
+      _deleteError = null;
+    });
+    try {
+      await _service.deletePrescription(prescription.id);
+      if (!mounted || generation != _requestGeneration) return;
+      Navigator.of(context).pop(true);
+    } catch (error) {
+      if (!mounted || generation != _requestGeneration) return;
+      setState(() {
+        _deleting = false;
+        _deleteError =
+            error is DioException && error.response?.statusCode == 401
+            ? 'Session expired. Please sign in again.'
+            : 'Unable to delete this prescription. Refresh the list and try again.';
+      });
+    }
+  }
+
   String _formatDate(DateTime date) {
     final local = date.toLocal();
     final year = local.year.toString().padLeft(4, '0');
@@ -406,18 +449,21 @@ class _PrescriptionDetailsScreenState extends State<PrescriptionDetailsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Prescription Details'),
-        actions: [
-          IconButton(
-            tooltip: 'Refresh Details',
-            onPressed: _loading ? null : _loadPrescription,
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
+    return PopScope(
+      canPop: !_deleting,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Prescription Details'),
+          actions: [
+            IconButton(
+              tooltip: 'Refresh Details',
+              onPressed: _loading || _deleting ? null : _loadPrescription,
+              icon: const Icon(Icons.refresh),
+            ),
+          ],
+        ),
+        body: _buildBody(),
       ),
-      body: _buildBody(),
     );
   }
 
@@ -504,9 +550,7 @@ class _PrescriptionDetailsScreenState extends State<PrescriptionDetailsScreen> {
         const SizedBox(height: 16),
         FilledButton.icon(
           key: const ValueKey('view-prescription-document'),
-          onPressed: (_documentLoading || _saveLoading || _shareLoading)
-              ? null
-              : _openDocument,
+          onPressed: _actionInProgress ? null : _openDocument,
           icon: const Icon(Icons.visibility_outlined),
           label: const Text('View Document'),
         ),
@@ -514,18 +558,14 @@ class _PrescriptionDetailsScreenState extends State<PrescriptionDetailsScreen> {
         const SizedBox(height: 12),
         OutlinedButton.icon(
           key: const ValueKey('save-prescription-document'),
-          onPressed: (_documentLoading || _saveLoading || _shareLoading)
-              ? null
-              : _saveDocument,
+          onPressed: _actionInProgress ? null : _saveDocument,
           icon: const Icon(Icons.download_outlined),
           label: const Text('Save Document'),
         ),
         const SizedBox(height: 12),
         OutlinedButton.icon(
           key: const ValueKey('share-prescription-document'),
-          onPressed: (_documentLoading || _saveLoading || _shareLoading)
-              ? null
-              : _shareDocument,
+          onPressed: _actionInProgress ? null : _shareDocument,
           icon: const Icon(Icons.share_outlined),
           label: const Text('Share Document'),
         ),
@@ -583,10 +623,23 @@ class _PrescriptionDetailsScreenState extends State<PrescriptionDetailsScreen> {
           ),
           const SizedBox(height: 8),
           OutlinedButton.icon(
-            onPressed: (_saveLoading || _shareLoading) ? null : _openDocument,
+            onPressed: _actionInProgress ? null : _openDocument,
             icon: const Icon(Icons.refresh),
             label: const Text('Retry Document'),
           ),
+        ],
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          onPressed: _actionInProgress ? null : _deletePrescription,
+          style: OutlinedButton.styleFrom(
+            foregroundColor: Theme.of(context).colorScheme.error,
+          ),
+          icon: const Icon(Icons.delete_outline),
+          label: Text(_deleting ? 'Deleting…' : 'Delete Prescription'),
+        ),
+        if (_deleteError case final message?) ...[
+          const SizedBox(height: 12),
+          Text(message, textAlign: TextAlign.center),
         ],
       ],
     );

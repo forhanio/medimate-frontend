@@ -6,7 +6,6 @@ import 'app.dart';
 import 'core/routing/app_router.dart';
 import 'core/routing/auth_route_notifier.dart';
 import 'features/auth/data/services/firebase_auth_service.dart';
-import 'firebase_options.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -18,7 +17,7 @@ Future<void> main() async {
     return;
   }
 
-  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  await Firebase.initializeApp();
 
   final authService = FirebaseAuthService();
 

@@ -422,15 +422,16 @@ class _PrescriptionListScreenState extends State<PrescriptionListScreen> {
         return ListTile(
           key: ValueKey('prescription-${prescription.id}'),
           trailing: const Icon(Icons.chevron_right),
-          onTap: () {
-            Navigator.of(context).push<void>(
-              MaterialPageRoute<void>(
+          onTap: () async {
+            final deleted = await Navigator.of(context).push<bool>(
+              MaterialPageRoute<bool>(
                 builder: (_) => PrescriptionDetailsScreen(
                   prescriptionId: prescription.id,
                   prescriptionApiService: _prescriptionService,
                 ),
               ),
             );
+            if (mounted && deleted == true) await _refresh();
           },
           leading: const Icon(Icons.description_outlined),
           title: Text(

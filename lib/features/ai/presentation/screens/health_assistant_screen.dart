@@ -21,6 +21,7 @@ class _HealthAssistantScreenState extends State<HealthAssistantScreen> {
   final List<({bool fromUser, String text})> _messages = [];
   bool _sending = false;
   bool _providerConsent = false;
+  bool _consentDialogOpen = false;
   String? _retryQuestion;
   String? _requestError;
 
@@ -61,9 +62,19 @@ class _HealthAssistantScreenState extends State<HealthAssistantScreen> {
 
   Future<void> _send({String? retryQuestion}) async {
     final question = (retryQuestion ?? _question.text).trim();
-    if (_sending || question.isEmpty || question.length > 4000) return;
+    if (_sending ||
+        _consentDialogOpen ||
+        question.isEmpty ||
+        question.length > 4000) {
+      return;
+    }
     if (_retryQuestion != null && retryQuestion == null) return;
-    if (!await _confirmProviderConsent() || !mounted) return;
+    _consentDialogOpen = true;
+    try {
+      if (!await _confirmProviderConsent() || !mounted) return;
+    } finally {
+      _consentDialogOpen = false;
+    }
 
     setState(() {
       if (retryQuestion == null) {

@@ -1,8 +1,13 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:medimate_app/core/network/api_client.dart';
 import 'package:medimate_app/features/ai/data/models/health_assistant_reply.dart';
 import 'package:medimate_app/features/ai/data/services/health_assistant_api_service.dart';
 import 'package:medimate_app/features/ai/presentation/screens/health_assistant_screen.dart';
+import 'package:mocktail/mocktail.dart';
+
+class MockApiClient extends Mock implements ApiClient {}
 
 class FakeHealthAssistantApiService implements HealthAssistantApiService {
   int calls = 0;
@@ -36,6 +41,33 @@ class FailingThenSuccessHealthAssistantApiService
 }
 
 void main() {
+  test('sends the AI consent header on the provider request', () async {
+    const path = '/api/ai/health-assistant';
+    final client = MockApiClient();
+    final service = HealthAssistantApiService(client);
+    when(
+      () => client.post(
+        path,
+        data: {'message': 'General health question'},
+        headers: {'X-MediMate-AI-Consent': '1'},
+      ),
+    ).thenAnswer(
+      (_) async => Response(
+        requestOptions: RequestOptions(path: path),
+        data: {
+          'success': true,
+          'data': {
+            'answer': 'General information.',
+            'disclaimer': 'General information only.',
+            'model': 'test-model',
+          },
+        },
+      ),
+    );
+
+    expect((await service.ask('General health question')).model, 'test-model');
+  });
+
   testWidgets('requires provider consent before sending a question', (
     tester,
   ) async {

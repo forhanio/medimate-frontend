@@ -1,24 +1,14 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
 import '../../../../core/network/api_client.dart';
+import '../../../../core/network/event_frames.dart';
 
 /// Parses SSE frame boundaries, including frames split across TCP chunks.
 /// Only a complete `post-changed` event causes the UI to refresh.
-Stream<String> parseCommunityEvents(Stream<List<int>> input) async* {
-  var eventName = '';
-  await for (final line
-      in input.transform(utf8.decoder).transform(const LineSplitter())) {
-    if (line.isEmpty) {
-      if (eventName == 'post-changed') yield eventName;
-      eventName = '';
-    } else if (line.startsWith('event:')) {
-      eventName = line.substring(6).trim();
-    }
-  }
-}
+Stream<String> parseCommunityEvents(Stream<List<int>> input) =>
+    parseEventFrames(input, const {'post-changed'});
 
 class CommunityLiveService {
   const CommunityLiveService(this._client);

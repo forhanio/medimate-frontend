@@ -36,6 +36,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
   String? _patientId;
   ReportOutcomesModel? _report;
   bool _busy = true;
+  bool _exporting = false;
   String? _error;
   DateTimeRange _range = DateTimeRange(
     start: DateTime.now().subtract(const Duration(days: 29)),
@@ -142,9 +143,40 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
   Future<void> _exportReport() async {
     final report = _report;
-    if (report == null || _busy) return;
+    if (report == null || _busy || _exporting) return;
+    await _saveExport(() => _exporter.save(report));
+  }
+
+  Future<void> _exportCrystal() async {
+    final patientId = _patientId;
+    if (patientId == null || _busy || _exporting) return;
+    final selected = await showDatePicker(
+      context: context,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now(),
+      initialDate: _range.end,
+      helpText: 'Choose a date in the export month',
+    );
+    if (selected == null || !mounted || _patientId != patientId) return;
+    await _saveExport(() async {
+      final range = ReportExportService.crystalMonthRange(selected);
+      final report = await _reportsApi.getOutcomes(
+        patientId: patientId,
+        from: range.from,
+        to: range.to,
+      );
+      if (!mounted) return false;
+      if (report.patientId != patientId) {
+        throw const FormatException('Unexpected patient in report.');
+      }
+      return _exporter.saveCrystal(report, selected);
+    });
+  }
+
+  Future<void> _saveExport(Future<bool> Function() save) async {
+    setState(() => _exporting = true);
     try {
-      final saved = await _exporter.save(report);
+      final saved = await save();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -153,11 +185,19 @@ class _ReportsScreenState extends State<ReportsScreen> {
           ),
         ),
       );
-    } on Exception {
+    } on Exception catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Unable to export report. Please retry.')),
+        SnackBar(
+          content: Text(
+            error is DioException
+                ? _errorMessage(error)
+                : 'Unable to export report. Please retry.',
+          ),
+        ),
       );
+    } finally {
+      if (mounted) setState(() => _exporting = false);
     }
   }
 
@@ -170,12 +210,14 @@ class _ReportsScreenState extends State<ReportsScreen> {
         actions: [
           IconButton(
             tooltip: 'Export report as CSV',
-            onPressed: _busy || _report == null ? null : _exportReport,
+            onPressed: _busy || _exporting || _report == null
+                ? null
+                : _exportReport,
             icon: const Icon(Icons.download_outlined),
           ),
           IconButton(
             tooltip: 'Refresh Reports',
-            onPressed: _busy ? null : _loadPatients,
+            onPressed: _busy || _exporting ? null : _loadPatients,
             icon: const Icon(Icons.refresh),
           ),
         ],
@@ -208,7 +250,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                     ),
                   )
                   .toList(),
-              onChanged: _busy
+              onChanged: _busy || _exporting
                   ? null
                   : (value) {
                       if (value == null) return;
@@ -218,10 +260,18 @@ class _ReportsScreenState extends State<ReportsScreen> {
             ),
           const SizedBox(height: 12),
           OutlinedButton.icon(
-            onPressed: _busy || _patients.isEmpty ? null : _selectRange,
+            onPressed: _busy || _exporting || _patients.isEmpty
+                ? null
+                : _selectRange,
             icon: const Icon(Icons.date_range_outlined),
             label: Text('${_ymd(_range.start)}  →  ${_ymd(_range.end)}'),
           ),
+          if (_patientId != null)
+            OutlinedButton.icon(
+              onPressed: _busy || _exporting ? null : _exportCrystal,
+              icon: const Icon(Icons.file_download_outlined),
+              label: const Text('Export monthly Crystal XML'),
+            ),
           const SizedBox(height: 20),
           if (_busy) const Center(child: CircularProgressIndicator()),
           if (!_busy && _error != null) ...[

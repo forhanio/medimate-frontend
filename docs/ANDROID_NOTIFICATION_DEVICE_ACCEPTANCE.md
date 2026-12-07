@@ -40,9 +40,13 @@ expected results separately.
    channel is available and the app reports synchronization success.
 3. **Dose timing and duplicate sync:** Create one synthetic dose scheduled
    about two minutes ahead, sync it twice, background the app, and wait through
-   the scheduled time. Confirm one private notification appears within the
-   device's normal scheduling tolerance; verify the second sync did not create
-   a duplicate.
+   the scheduled time. Record the target and observed arrival times and
+   confirm one private notification. On Android 12 and later, repeat with
+   **Alarms & reminders** access denied and granted. Use the dashboard's
+   **Allow precise timing** action to open the system settings. Existing
+   future alarms should be rearmed when access is granted. After revoking
+   access, reopen the dashboard before testing approximate delivery. Android
+   can cancel precise alarms on revocation and delay approximate alarms.
 4. **Refill deduplication and restock:** Set a synthetic medicine below its
    configured refill threshold and refresh the medicine list. Confirm one
    generic refill notification. Refresh again and confirm no duplicate.

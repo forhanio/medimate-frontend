@@ -22,6 +22,50 @@ ReportOutcomesModel report({String patientName = 'Test Patient'}) =>
     });
 
 void main() {
+  test(
+    'Crystal export uses all month days and excludes direct identifiers',
+    () async {
+      final month = DateTime(2026, 11);
+      String? savedName;
+      String? contents;
+      final service = ReportExportService(
+        writer: ({required bytes, required fileName, required mimeType}) async {
+          expect(mimeType, 'application/xml');
+          savedName = fileName;
+          contents = utf8.decode(bytes);
+          return true;
+        },
+      );
+
+      expect(
+        await service.saveCrystal(report(patientName: 'QA <name>'), month),
+        isTrue,
+      );
+      expect(savedName, 'medimate-adherence-2026-11.xml');
+      final xml = contents!;
+      expect('<DailyAdherence>'.allMatches(xml), hasLength(30));
+      expect(xml, contains('<OutcomeDate>2026-11-30</OutcomeDate>'));
+      expect(
+        xml,
+        contains('<OutcomeDate>2026-11-10</OutcomeDate>\n    <Taken>2</Taken>'),
+      );
+      expect(
+        xml,
+        contains('<OutcomeDate>2026-11-01</OutcomeDate>\n    <Taken>0</Taken>'),
+      );
+      expect(xml, isNot(contains('QA <name>')));
+      expect(xml, isNot(contains(report().patientId)));
+      expect(
+        ReportExportService.crystalMonthRange(DateTime(2024, 2)).to,
+        '2024-02-29',
+      );
+      expect(
+        () => ReportExportService.toCrystalXml(report(), DateTime(2026, 10)),
+        throwsFormatException,
+      );
+    },
+  );
+
   test('CSV export includes the selected date range and recorded totals', () {
     final csv = ReportExportService.toCsv(report());
 

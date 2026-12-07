@@ -7,10 +7,15 @@ import '../domain/notification_sync_plan.dart';
 /// Native Android AlarmManager adapter. No third-party Flutter dependency.
 /// On other platforms the adapter is intentionally inert.
 class AndroidReminderStatus {
-  const AndroidReminderStatus({required this.enabled, required this.scheduled});
+  const AndroidReminderStatus({
+    required this.enabled,
+    required this.scheduled,
+    this.exact = false,
+  });
 
   final bool enabled;
   final int scheduled;
+  final bool exact;
 }
 
 class AndroidDoseNotifications {
@@ -35,7 +40,8 @@ class AndroidDoseNotifications {
     );
     if (result == null ||
         result['enabled'] is! bool ||
-        result['scheduled'] is! int) {
+        result['scheduled'] is! int ||
+        result['exact'] is! bool) {
       throw const FormatException('Invalid notification status');
     }
     final scheduled = result['scheduled']! as int;
@@ -45,12 +51,18 @@ class AndroidDoseNotifications {
     return AndroidReminderStatus(
       enabled: result['enabled']! as bool,
       scheduled: scheduled,
+      exact: result['exact']! as bool,
     );
   }
 
   Future<bool> requestPermission() async {
     if (!_isAndroid) return false;
     return await _channel.invokeMethod<bool>('requestPermission') ?? false;
+  }
+
+  Future<void> requestExactAlarmAccess() async {
+    if (!_isAndroid) return;
+    await _channel.invokeMethod<void>('requestExactAlarmAccess');
   }
 
   Future<int> synchronize(

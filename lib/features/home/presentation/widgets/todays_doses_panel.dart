@@ -14,7 +14,8 @@ class TodaysDosesPanel extends StatefulWidget {
   State<TodaysDosesPanel> createState() => _TodaysDosesPanelState();
 }
 
-class _TodaysDosesPanelState extends State<TodaysDosesPanel> {
+class _TodaysDosesPanelState extends State<TodaysDosesPanel>
+    with WidgetsBindingObserver {
   bool _loading = false;
   bool _enabling = false;
   AndroidReminderStatus? _reminderStatus;
@@ -23,7 +24,19 @@ class _TodaysDosesPanelState extends State<TodaysDosesPanel> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _refreshReminderStatus();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshReminderStatus();
   }
 
   Future<void> _refreshReminderStatus() async {
@@ -50,10 +63,13 @@ class _TodaysDosesPanelState extends State<TodaysDosesPanel> {
     if (!status.enabled) {
       return 'Phone notifications are off. Tap Enable reminders to allow them.';
     }
+    final timing = status.exact
+        ? 'Precise timing enabled.'
+        : 'Approximate timing. Android may delay reminders.';
     if (status.scheduled == 0) {
-      return 'Notifications allowed. No future reminders tracked yet.';
+      return '$timing No future reminders tracked yet.';
     }
-    return 'Notifications allowed · ${status.scheduled} future reminder(s) tracked on this device.';
+    return '$timing ${status.scheduled} future reminder(s) tracked.';
   }
 
   bool _loaded = false;
@@ -131,6 +147,17 @@ class _TodaysDosesPanelState extends State<TodaysDosesPanel> {
     }
   }
 
+  Future<void> _openTimingSettings() async {
+    try {
+      await const AndroidDoseNotifications().requestExactAlarmAccess();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Unable to open Alarms & reminders.')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     tzdata.initializeTimeZones();
@@ -186,6 +213,14 @@ class _TodaysDosesPanelState extends State<TodaysDosesPanel> {
                     : 'Enable reminders',
               ),
             ),
+            if (_reminderStatus case AndroidReminderStatus(
+              enabled: true,
+              exact: false,
+            ))
+              TextButton(
+                onPressed: _openTimingSettings,
+                child: const Text('Allow precise timing'),
+              ),
             if (_error != null) ...[
               const SizedBox(height: 8),
               Text(

@@ -18,6 +18,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowAlarmManager
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
@@ -34,6 +35,7 @@ class DoseReminderBridgeTest {
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         shadowOf(notificationManager).setNotificationsEnabled(true)
         shadowOf(application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        ShadowAlarmManager.setCanScheduleExactAlarms(false)
     }
 
     @Test
@@ -131,6 +133,42 @@ class DoseReminderBridgeTest {
         assertEquals(1, shadowAlarmManager.scheduledAlarms.size)
         assertTrue(shadowAlarmManager.scheduledAlarms.single().triggerAtMs >= fireAt)
         assertEquals(1, (DoseAlarmStore.status(context)["scheduled"] as Int))
+    }
+
+    @Test
+    fun grantingExactAccessUpgradesTheStoredAlarmWithoutCreatingADuplicate() {
+        val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val alarms = shadowOf(manager)
+        val fireAt = System.currentTimeMillis() + 60_000
+        DoseAlarmStore.synchronize(context, OWNER, doseAlarms(fireAt))
+        assertEquals(ShadowAlarmManager.WINDOW_HEURISTIC, alarms.scheduledAlarms.single().windowLengthMs)
+        assertEquals(false, DoseAlarmStore.status(context)["exact"])
+
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        DoseReminderReceiver().onReceive(context, Intent(
+            AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED
+        ))
+
+        val preciseAlarm = alarms.scheduledAlarms.single()
+        assertEquals(ShadowAlarmManager.WINDOW_EXACT, preciseAlarm.windowLengthMs)
+        assertEquals(fireAt, preciseAlarm.triggerAtMs)
+        assertEquals(true, DoseAlarmStore.status(context)["exact"])
+    }
+
+    @Test
+    fun returningToTheAppAfterRevocationRearmsTheApproximateFallback() {
+        val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val alarms = shadowOf(manager)
+        val fireAt = System.currentTimeMillis() + 60_000
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        DoseAlarmStore.synchronize(context, OWNER, doseAlarms(fireAt))
+        manager.cancel(checkNotNull(alarms.scheduledAlarms.single().operation))
+        ShadowAlarmManager.setCanScheduleExactAlarms(false)
+
+        assertEquals(false, DoseAlarmStore.status(context)["exact"])
+        val fallback = alarms.scheduledAlarms.single()
+        assertEquals(ShadowAlarmManager.WINDOW_HEURISTIC, fallback.windowLengthMs)
+        assertEquals(fireAt, fallback.triggerAtMs)
     }
 
     @Test

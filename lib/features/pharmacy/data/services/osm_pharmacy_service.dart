@@ -13,11 +13,13 @@ class OsmPharmacy {
     required this.name,
     required this.point,
     required this.address,
+    this.open24Hours = false,
   });
   final String id;
   final String name;
   final LatLng point;
   final String address;
+  final bool open24Hours;
 
   static OsmPharmacy? fromElement(Object? raw) {
     if (raw is! Map) return null;
@@ -52,6 +54,9 @@ class OsmPharmacy {
       address: parts.isEmpty
           ? 'Address not listed on OpenStreetMap'
           : parts.join(', '),
+      open24Hours:
+          tags['opening_hours'] is String &&
+          (tags['opening_hours'] as String).trim() == '24/7',
     );
   }
 }
@@ -137,6 +142,7 @@ OsmPharmacy? osmPharmacyFromBackendRecord(Object? raw) {
     address: rawAddress is String && rawAddress.trim().isNotEmpty
         ? rawAddress.trim()
         : 'Address not listed on OpenStreetMap',
+    open24Hours: raw['open24Hours'] == true,
   );
 }
 

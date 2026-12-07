@@ -1,4 +1,7 @@
+import 'package:dio/dio.dart';
+
 import '../../../../core/network/api_client.dart';
+import '../../../../core/network/event_frames.dart';
 import '../models/pharmacy_model.dart';
 
 class PharmacyApiService {
@@ -76,5 +79,45 @@ class PharmacyApiService {
       )).data,
     );
     return PharmacyReviewModel.fromJson(_record(body['data']));
+  }
+
+  /// A reconnect or rating event invalidates the current detail snapshot.
+  Stream<String> watchRatings(String id, CancelToken cancel) async* {
+    var retries = 0;
+    final path = '/api/pharmacies/${Uri.encodeComponent(id)}/rating-events';
+    while (!cancel.isCancelled) {
+      try {
+        final response = await _client.getEventStream(
+          path,
+          cancelToken: cancel,
+        );
+        final contentType = response.headers.value('content-type');
+        if (response.data == null ||
+            contentType?.startsWith('text/event-stream') != true) {
+          return;
+        }
+        await for (final event in parseEventFrames(
+          response.data!.stream,
+          const {'ready', 'rating-changed'},
+        )) {
+          if (cancel.isCancelled) return;
+          retries = 0;
+          yield event;
+        }
+      } on DioException catch (error) {
+        final status = error.response?.statusCode;
+        if (cancel.isCancelled ||
+            (status != null && status >= 400 && status < 500)) {
+          return;
+        }
+      } on FormatException {
+        return;
+      }
+      retries = retries < 5 ? retries + 1 : 5;
+      await Future.any<void>([
+        Future<void>.delayed(Duration(seconds: 1 << (retries - 1))),
+        cancel.whenCancel.then((_) {}),
+      ]);
+    }
   }
 }

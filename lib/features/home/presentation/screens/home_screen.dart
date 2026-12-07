@@ -1,5 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:medimate_app/features/education/medicine_video_screen.dart';
+import 'package:medimate_app/features/reminders/data/push_device_service.dart';
 
 import '../../../../core/network/api_client.dart';
 import '../../../reminders/data/android_dose_notifications.dart';
@@ -123,14 +125,20 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() => _isSigningOut = true);
 
     try {
-      // Cancel local reminders before another account signs in.
+      if (PushDeviceService.enabled) {
+        try {
+          await PushDeviceService(_authService).remove();
+        } catch (_) {
+          // Network failures must not prevent Firebase sign-out.
+        }
+      }
+      // Invalidate in-flight dose loads before clearing their alarms.
+      await _authService.logout();
       try {
         await const AndroidDoseNotifications().clear();
       } catch (_) {
         // Logout must not be blocked by a notification subsystem failure.
       }
-      await _authService.logout();
-
       if (!mounted) return;
 
       // The production auth notifier also receives
@@ -261,6 +269,15 @@ class _HomeScreenState extends State<HomeScreen> {
                   onPressed: () => context.push(AppRoutes.healthAssistant),
                   icon: const Icon(Icons.health_and_safety_outlined),
                   label: const Text('AI Health Assistant'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => const MedicineVideoScreen(),
+                    ),
+                  ),
+                  icon: const Icon(Icons.ondemand_video_outlined),
+                  label: const Text('Medication education'),
                 ),
                 const SizedBox(height: 12),
                 OutlinedButton.icon(

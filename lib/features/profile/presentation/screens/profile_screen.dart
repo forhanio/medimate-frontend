@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/network/api_client.dart';
 import '../../../auth/data/services/firebase_auth_service.dart';
+import '../../../auth/presentation/screens/verify_phone_screen.dart';
+import '../../../reminders/data/push_device_service.dart';
+import '../../../reminders/presentation/widgets/push_device_panel.dart';
 import '../../data/profile_api_service.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -138,6 +141,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               : 'Not verified',
                         ),
                       ),
+                      if (_identity?.emailVerified == true)
+                        ListTile(
+                          title: const Text('Phone verification'),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () => Navigator.of(context).push<void>(
+                            MaterialPageRoute(
+                              builder: (_) => const VerifyPhoneScreen(),
+                            ),
+                          ),
+                        ),
                       if (_account != null) ...[
                         ListTile(
                           title: const Text('Database username'),
@@ -154,6 +167,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
+                if (PushDeviceService.enabled) const PushDevicePanel(),
                 FilledButton.icon(
                   onPressed: _syncing ? null : _sync,
                   icon: _syncing

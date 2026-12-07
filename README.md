@@ -19,7 +19,7 @@ UIDs allowlisted by the backend and supports community reports and audited
 content/account moderation. TFLite medicine recognition is blocked until a
 real validated model and licensed evaluation dataset are available.
 
-See the [shared project status and release tracker](../medimate_backend/docs/PROJECT_STATUS_AND_RELEASE_READINESS.md)
+See the [final submission status](../medimate_backend/docs/FINAL_SUBMISSION_STATUS.md)
 for verified test results, feature maturity, and outstanding blockers.
 
 For a safe local development demo, start the API using the backend's
@@ -56,10 +56,14 @@ From `medimate_app/android`, run:
 ./gradlew :app:testStagingDebugUnitTest
 ```
 
-These Robolectric tests cover notification permission gating, refill
-deduplication and restock behavior, account cleanup, dose alarm updates, and
-boot recovery. They do not verify Android permission UI, real background
-delivery, reboot behavior on a device, or OEM battery restrictions.
+These Robolectric tests cover notification permissions, refill
+deduplication and restock, account cleanup, alarm updates, exact-alarm access
+changes and boot recovery. The dashboard uses precise timing when Android
+allows it and approximate alarms otherwise. Users can open **Alarms &
+reminders** from the dashboard after granting notification permission.
+Android idle modes, permission changes and vendor battery policies can
+still affect delivery. Sync after changing a schedule or returning to the
+app after a long gap to refresh the bounded reminder plan.
 The approval-gated device procedure is in
 [`docs/ANDROID_NOTIFICATION_DEVICE_ACCEPTANCE.md`](docs/ANDROID_NOTIFICATION_DEVICE_ACCEPTANCE.md).
 
@@ -101,6 +105,14 @@ keystores, service-account files, or Firebase private credentials in Git or
 build logs.
 
 ## v1.0 acceptance limitations
+
+The staged release leaves FCM registration and embedded Google Maps off by
+default. For an approved development target, set `MEDIMATE_PUSH_ENABLED=true`
+for the build after configuring the corresponding backend device routes.
+For an approved Maps SDK key, place `MEDIMATE_MAPS_API_KEY` in
+`android/local.properties` and set `MEDIMATE_EMBEDDED_GOOGLE_MAP=true` for
+the build. OpenStreetMap and the external Maps search still work without the
+embedded SDK.
 
 - Automated tests and analysis are not a substitute for connected-device
   smoke tests.

@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart' as google;
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -15,8 +16,15 @@ List<PharmacyModel> savedPharmaciesWithCoordinates(
 ) => items.where(PharmacyMapsService.hasCoordinates).toList(growable: false);
 
 class PharmacyMapScreen extends StatefulWidget {
-  const PharmacyMapScreen({super.key, required this.pharmacies});
+  const PharmacyMapScreen({
+    super.key,
+    required this.pharmacies,
+    this.osmService,
+    this.tileProvider,
+  });
   final List<PharmacyModel> pharmacies;
+  final OsmPharmacyService? osmService;
+  final TileProvider? tileProvider;
 
   @override
   State<PharmacyMapScreen> createState() => _PharmacyMapScreenState();
@@ -24,11 +32,12 @@ class PharmacyMapScreen extends StatefulWidget {
 
 class _PharmacyMapScreenState extends State<PharmacyMapScreen> {
   final _controller = MapController();
-  final _osm = OsmPharmacyService();
+  late final _osm = widget.osmService ?? OsmPharmacyService();
   late LatLng _center;
   List<OsmPharmacy> _nearby = const [];
   LatLng? _myPosition;
   bool _busy = false;
+  bool _onlyOpen24Hours = false;
   int _request = 0;
   String? _notice;
 
@@ -140,10 +149,9 @@ class _PharmacyMapScreenState extends State<PharmacyMapScreen> {
   }
 
   Future<void> _searchExternalMaps() async {
-    final url = Uri.https('www.google.com', '/maps/search/', {
-      'api': '1',
-      'query': 'pharmacy',
-    });
+    final url = PharmacyMapsService.searchPharmaciesUrl(
+      open24Hours: _onlyOpen24Hours,
+    );
     try {
       final opened = await launchUrl(url, mode: LaunchMode.externalApplication);
       if (!opened && mounted) {
@@ -209,7 +217,15 @@ class _PharmacyMapScreenState extends State<PharmacyMapScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final saved = savedPharmaciesWithCoordinates(widget.pharmacies);
+    final saved = _onlyOpen24Hours
+        ? const <PharmacyModel>[]
+        : savedPharmaciesWithCoordinates(widget.pharmacies);
+    final nearby = _onlyOpen24Hours
+        ? _nearby.where((place) => place.open24Hours).toList()
+        : _nearby;
+    final summary = _onlyOpen24Hours && nearby.isEmpty
+        ? 'No listings tagged open 24 hours in these results.'
+        : '${saved.length} saved marker(s) · ${nearby.length} nearby OSM marker(s).';
     final markers = <Marker>[
       for (final item in saved)
         Marker(
@@ -231,7 +247,7 @@ class _PharmacyMapScreenState extends State<PharmacyMapScreen> {
             ),
           ),
         ),
-      for (final item in _nearby)
+      for (final item in nearby)
         Marker(
           point: item.point,
           width: 48,
@@ -242,7 +258,9 @@ class _PharmacyMapScreenState extends State<PharmacyMapScreen> {
             onPressed: () => _showPlace(
               title: item.name,
               address: item.address,
-              source: 'OpenStreetMap listing — not verified by MediMate',
+              source: item.open24Hours
+                  ? 'OpenStreetMap lists this pharmacy as open 24 hours. Call ahead.'
+                  : 'OpenStreetMap listing — not verified by MediMate',
               point: item.point,
             ),
           ),
@@ -280,6 +298,18 @@ class _PharmacyMapScreenState extends State<PharmacyMapScreen> {
                   icon: const Icon(Icons.open_in_new),
                   label: const Text('Find on external Maps'),
                 ),
+                FilterChip(
+                  label: const Text('Listed as open 24 hours'),
+                  selected: _onlyOpen24Hours,
+                  onSelected: (selected) =>
+                      setState(() => _onlyOpen24Hours = selected),
+                ),
+                if (const bool.fromEnvironment('MEDIMATE_EMBEDDED_GOOGLE_MAP'))
+                  OutlinedButton.icon(
+                    onPressed: () => _showGoogleMap(saved, nearby),
+                    icon: const Icon(Icons.map_outlined),
+                    label: const Text('Google Maps view'),
+                  ),
               ],
             ),
           ),
@@ -303,6 +333,7 @@ class _PharmacyMapScreenState extends State<PharmacyMapScreen> {
                   ),
                   children: [
                     TileLayer(
+                      tileProvider: widget.tileProvider,
                       urlTemplate:
                           'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                       userAgentPackageName: 'com.forhan.medimate_app',
@@ -341,14 +372,58 @@ class _PharmacyMapScreenState extends State<PharmacyMapScreen> {
           ),
           Padding(
             padding: const EdgeInsets.all(8),
-            child: Text(
-              '${saved.length} saved marker(s) • ${_nearby.length} nearby OSM marker(s). '
-              'Nearby results are public map data, not saved to your account.',
-              style: Theme.of(context).textTheme.bodySmall,
-              textAlign: TextAlign.center,
+            child: AnimatedSwitcher(
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 180),
+              child: Text(
+                summary,
+                key: ValueKey(summary),
+                style: Theme.of(context).textTheme.bodySmall,
+                textAlign: TextAlign.center,
+              ),
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  void _showGoogleMap(List<PharmacyModel> saved, List<OsmPharmacy> nearby) {
+    final center = _center;
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (context) => Scaffold(
+          appBar: AppBar(title: const Text('Pharmacy Map — Google Maps')),
+          body: google.GoogleMap(
+            initialCameraPosition: google.CameraPosition(
+              target: google.LatLng(center.latitude, center.longitude),
+              zoom: 12,
+            ),
+            markers: {
+              for (final item in saved)
+                google.Marker(
+                  markerId: google.MarkerId('saved:${item.id}'),
+                  position: google.LatLng(item.latitude!, item.longitude!),
+                  infoWindow: google.InfoWindow(title: item.name),
+                ),
+              for (final item in nearby)
+                google.Marker(
+                  markerId: google.MarkerId(item.id),
+                  position: google.LatLng(
+                    item.point.latitude,
+                    item.point.longitude,
+                  ),
+                  infoWindow: google.InfoWindow(
+                    title: item.name,
+                    snippet: item.open24Hours
+                        ? 'Listed as open 24 hours'
+                        : null,
+                  ),
+                ),
+            },
+          ),
+        ),
       ),
     );
   }

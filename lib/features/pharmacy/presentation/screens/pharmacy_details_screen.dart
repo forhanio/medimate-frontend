@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 
@@ -12,9 +14,11 @@ class PharmacyDetailsScreen extends StatefulWidget {
     super.key,
     required this.pharmacyId,
     this.apiService,
+    this.ratingEvents,
   });
   final String pharmacyId;
   final PharmacyApiService? apiService;
+  final Stream<String> Function(String, CancelToken)? ratingEvents;
 
   @override
   State<PharmacyDetailsScreen> createState() => _PharmacyDetailsScreenState();
@@ -28,37 +32,84 @@ class _PharmacyDetailsScreenState extends State<PharmacyDetailsScreen> {
   List<PharmacyReviewModel> _reviews = const [];
   bool _loading = true;
   bool _submitting = false;
+  bool _fetching = false;
+  bool _needsRefresh = false;
   String? _error;
   int _generation = 0;
+  CancelToken? _ratingsCancel;
+  StreamSubscription<String>? _ratingsSubscription;
 
   @override
   void initState() {
     super.initState();
     _load();
+    _watchRatings();
+  }
+
+  @override
+  void didUpdateWidget(covariant PharmacyDetailsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.pharmacyId == widget.pharmacyId) return;
+    _generation++;
+    _fetching = false;
+    _needsRefresh = false;
+    _pharmacy = null;
+    _reviews = const [];
+    _ratingsCancel?.cancel();
+    unawaited(_ratingsSubscription?.cancel());
+    _load();
+    _watchRatings();
   }
 
   @override
   void dispose() {
     _generation++;
+    _ratingsCancel?.cancel();
+    unawaited(_ratingsSubscription?.cancel());
     super.dispose();
   }
 
-  Future<void> _load() async {
+  void _watchRatings() {
+    final source = widget.ratingEvents;
+    if (source == null && widget.apiService != null) return;
+    final cancel = CancelToken();
+    _ratingsCancel = cancel;
+    _ratingsSubscription =
+        (source ?? _api.watchRatings)(widget.pharmacyId, cancel).listen(
+          (_) {
+            if (mounted && !cancel.isCancelled) {
+              unawaited(_load(showProgress: false));
+            }
+          },
+          onError: (Object _) {}, // Manual refresh stays available.
+        );
+  }
+
+  Future<void> _load({bool showProgress = true}) async {
+    if (_fetching) {
+      _needsRefresh = true;
+      return;
+    }
+    _fetching = true;
     final generation = ++_generation;
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    final id = widget.pharmacyId;
+    if (showProgress) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
-      final pharmacy = await _api.getPharmacy(widget.pharmacyId);
-      final reviews = await _api.listReviews(widget.pharmacyId);
+      final pharmacy = await _api.getPharmacy(id);
+      final reviews = await _api.listReviews(id);
       if (!mounted || generation != _generation) return;
       setState(() {
         _pharmacy = pharmacy;
         _reviews = reviews;
+        _error = null;
       });
     } catch (e) {
-      if (!mounted || generation != _generation) return;
+      if (!mounted || generation != _generation || !showProgress) return;
       setState(
         () => _error = e is DioException
             ? 'Unable to load pharmacy. Check your connection.'
@@ -66,7 +117,12 @@ class _PharmacyDetailsScreenState extends State<PharmacyDetailsScreen> {
       );
     } finally {
       if (mounted && generation == _generation) {
-        setState(() => _loading = false);
+        _fetching = false;
+        if (_loading) setState(() => _loading = false);
+        if (_needsRefresh) {
+          _needsRefresh = false;
+          unawaited(_load(showProgress: false));
+        }
       }
     }
   }

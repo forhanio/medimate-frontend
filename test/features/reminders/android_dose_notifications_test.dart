@@ -17,7 +17,7 @@ void main() {
   test('reads validated Android permission and schedule status', () async {
     messenger.setMockMethodCallHandler(_reminderChannel, (call) async {
       expect(call.method, 'permissionStatus');
-      return {'enabled': true, 'scheduled': 3};
+      return {'enabled': true, 'scheduled': 3, 'exact': true};
     });
 
     final status = await const AndroidDoseNotifications(isAndroid: true)
@@ -25,18 +25,29 @@ void main() {
 
     expect(status.enabled, isTrue);
     expect(status.scheduled, 3);
+    expect(status.exact, isTrue);
   });
 
   test('rejects invalid Android schedule status', () async {
     messenger.setMockMethodCallHandler(
       _reminderChannel,
-      (_) async => {'enabled': true, 'scheduled': 33},
+      (_) async => {'enabled': true, 'scheduled': 33, 'exact': false},
     );
 
     await expectLater(
       const AndroidDoseNotifications(isAndroid: true).permissionStatus(),
       throwsA(isA<FormatException>()),
     );
+  });
+
+  test('opens Android exact alarm settings only on explicit request', () async {
+    messenger.setMockMethodCallHandler(_reminderChannel, (call) async {
+      expect(call.method, 'requestExactAlarmAccess');
+      return null;
+    });
+
+    await const AndroidDoseNotifications(isAndroid: true)
+        .requestExactAlarmAccess();
   });
 
   test('sends bounded alarm data to the native bridge', () async {

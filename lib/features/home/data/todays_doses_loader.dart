@@ -8,10 +8,7 @@ import 'package:medimate_app/features/reminders/domain/notification_sync_plan.da
 import 'package:medimate_app/features/reminders/data/android_dose_notifications.dart';
 import 'package:flutter/foundation.dart';
 
-import 'dart:io';
-
 /// Upcoming occurrences across owned active medicines, in the phone's local day.
-/// Read-only: does not create dose logs or Android notification alarms.
 class HomeUpcomingDose {
   const HomeUpcomingDose({required this.medicineName, required this.dose});
 
@@ -20,24 +17,39 @@ class HomeUpcomingDose {
 }
 
 class TodaysDosesLoader {
-  TodaysDosesLoader({ApiClient? client})
-    : _client = client ?? ApiClient(authService: FirebaseAuthService());
+  TodaysDosesLoader({
+    this.client,
+    FirebaseAuthService? authService,
+    this.notifications = const AndroidDoseNotifications(),
+  }) : _auth = authService ?? FirebaseAuthService();
 
-  final ApiClient _client;
+  final FirebaseAuthService _auth;
+  final ApiClient? client;
+  final AndroidDoseNotifications notifications;
 
   Future<List<HomeUpcomingDose>> load({DateTime? now}) async {
+    final owner = _auth.currentUser?.uid;
+    if (owner == null) throw StateError('A signed-in user is required');
+    final api = client ?? ApiClient(authService: _auth);
+    void checkAccount() {
+      if (_auth.currentUser?.uid != owner) {
+        throw StateError('The signed-in account changed');
+      }
+    }
+
     final localNow = now ?? DateTime.now();
     final dateStart = DateTime(localNow.year, localNow.month, localNow.day);
     final dateEnd = DateTime(localNow.year, localNow.month, localNow.day + 1);
-    final patientResponse = await _client.get('/api/patients');
+    final patientResponse = await api.get('/api/patients');
+    checkAccount();
     final patientBody = patientResponse.data;
     if (patientBody is! Map<String, dynamic> ||
         patientBody['success'] != true ||
         patientBody['data'] is! List) {
       throw const FormatException('Invalid patient list response');
     }
-    final medicines = MedicineApiService(_client);
-    final schedules = DoseScheduleApiService(_client);
+    final medicines = MedicineApiService(api);
+    final schedules = DoseScheduleApiService(api);
     final items = <HomeUpcomingDose>[];
     final activeSchedules = <DoseScheduleModel>[];
     final patients = patientBody['data'] as List<dynamic>;
@@ -52,9 +64,11 @@ class TodaysDosesLoader {
       final ownedMedicines = await medicines.getMedicines(
         patient['id'] as String,
       );
+      checkAccount();
       for (final medicine in ownedMedicines) {
         if (!medicine.isActive) continue;
         final ownedSchedules = await schedules.list(medicine.id);
+        checkAccount();
         activeSchedules.addAll(ownedSchedules);
         // Local-day boundaries can differ from the schedule's timezone;
         // searching three schedule-local calendar dates covers the offset.
@@ -76,25 +90,20 @@ class TodaysDosesLoader {
     }
     // Only after the complete authenticated fetch succeeds; never cancel
     // existing alarms due to a partial network failure.
-    if (Platform.isAndroid) {
-      final owner = FirebaseAuthService().currentUser?.uid;
-      if (owner != null) {
-        try {
-          final desired = desiredDoseNotifications(
-            activeSchedules,
-            now: localNow,
-          );
-          await const AndroidDoseNotifications().synchronize(
-            desired,
-            owner: owner,
-          );
-        } catch (error) {
-          // Dashboard stays readable if Android notifications are unavailable.
-          debugPrint(
-            'Medication reminder synchronization unavailable: ${error.runtimeType}',
-          );
-        }
+    if (notifications.isSupported) {
+      try {
+        final desired = desiredDoseNotifications(
+          activeSchedules,
+          now: localNow,
+        );
+        await notifications.synchronize(desired, owner: owner);
+      } catch (error) {
+        // Dashboard stays readable if Android notifications are unavailable.
+        debugPrint(
+          'Medication reminder synchronization unavailable: ${error.runtimeType}',
+        );
       }
+      checkAccount();
     }
     items.sort((a, b) => a.dose.whenUtc.compareTo(b.dose.whenUtc));
     return List.unmodifiable(items.take(20));

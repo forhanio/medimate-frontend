@@ -49,24 +49,79 @@ PatientModel testPatient(String id, String name) => PatientModel(
   timezone: 'Asia/Dhaka',
 );
 
-ReportOutcomesModel testReport(String patientId, String patientName) =>
-    ReportOutcomesModel(
-      patientId: patientId,
-      patientName: patientName,
-      from: '2026-11-01',
-      to: '2026-11-30',
+ReportOutcomesModel testReport(
+  String patientId,
+  String patientName, {
+  ({String from, String to})? range,
+}) => ReportOutcomesModel(
+  patientId: patientId,
+  patientName: patientName,
+  from: range?.from ?? '2026-11-01',
+  to: range?.to ?? '2026-11-30',
+  taken: 2,
+  missed: 1,
+  skipped: 1,
+  totalRecorded: 4,
+  explanation:
+      'Counts include only recorded TAKEN, MISSED and SKIPPED results.',
+  daily: [
+    ReportDay(
+      day: range?.from ?? '2026-11-10',
       taken: 2,
       missed: 1,
       skipped: 1,
-      totalRecorded: 4,
-      explanation:
-          'Counts include only recorded TAKEN, MISSED and SKIPPED results.',
-      daily: const [
-        ReportDay(day: '2026-11-10', taken: 2, missed: 1, skipped: 1),
-      ],
-    );
+    ),
+  ],
+);
 
 void main() {
+  testWidgets('requests the whole selected month before saving Crystal XML', (
+    tester,
+  ) async {
+    final range = ReportExportService.crystalMonthRange(DateTime.now());
+    final patients = FakeReportPatientApi([
+      testPatient('patient-1', 'QA Patient'),
+    ]);
+    final reports = FakeReportApiService(
+      testReport('patient-1', 'QA Patient', range: range),
+    );
+    String? xml;
+    final exporter = ReportExportService(
+      writer: ({required bytes, required fileName, required mimeType}) async {
+        expect(
+          fileName,
+          'medimate-adherence-${range.from.substring(0, 7)}.xml',
+        );
+        expect(mimeType, 'application/xml');
+        xml = utf8.decode(bytes);
+        return true;
+      },
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ReportsScreen(
+          patientService: patients,
+          reportService: reports,
+          exportService: exporter,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final export = find.text('Export monthly Crystal XML');
+    await tester.ensureVisible(export);
+    await tester.tap(export);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+
+    expect(reports.requests, hasLength(2));
+    expect(reports.requests.last, 'patient-1:${range.from}:${range.to}');
+    expect(xml, contains('<OutcomeDate>${range.to}</OutcomeDate>'));
+    expect(xml, isNot(contains('QA Patient')));
+    expect(find.text('Report exported.'), findsOneWidget);
+  });
+
   testWidgets('loads recorded outcomes and clearly labels the report basis', (
     tester,
   ) async {
@@ -135,16 +190,17 @@ void main() {
     String? exportedName;
     String? exportedMimeType;
     final exporter = ReportExportService(
-      writer: ({
-        required Uint8List bytes,
-        required String fileName,
-        required String mimeType,
-      }) async {
-        exportedCsv = utf8.decode(bytes);
-        exportedName = fileName;
-        exportedMimeType = mimeType;
-        return true;
-      },
+      writer:
+          ({
+            required Uint8List bytes,
+            required String fileName,
+            required String mimeType,
+          }) async {
+            exportedCsv = utf8.decode(bytes);
+            exportedName = fileName;
+            exportedMimeType = mimeType;
+            return true;
+          },
     );
 
     await tester.pumpWidget(

@@ -29,9 +29,10 @@ class PharmacyMapsService {
   /// External Google Maps search; no database record or device permission needed.
   /// If the user supplies a city, use it explicitly. Otherwise Google Maps may
   /// determine the vicinity using its own location settings.
-  static Uri searchPharmaciesUrl({String? city}) {
+  static Uri searchPharmaciesUrl({String? city, bool open24Hours = false}) {
     final place = city?.trim() ?? '';
-    final query = place.isEmpty ? 'pharmacies' : 'pharmacies in $place';
+    final pharmacies = open24Hours ? '24 hour pharmacies' : 'pharmacies';
+    final query = place.isEmpty ? pharmacies : '$pharmacies in $place';
     return Uri.https('www.google.com', '/maps/search/', {
       'api': '1',
       'query': query,

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,11 +18,15 @@ class FakePharmacyApiService implements PharmacyApiService {
   @override
   Future<PharmacyModel> getPharmacy(String id) async {
     detailLoads++;
-    return const PharmacyModel(
+    return PharmacyModel(
       id: 'pharmacy-1',
       name: 'Test Pharmacy',
       address: 'Example Road',
-      reviewCount: 0,
+      reviewCount: reviews.length,
+      averageRating: reviews.isEmpty
+          ? null
+          : reviews.fold<int>(0, (sum, review) => sum + review.rating) /
+                reviews.length,
     );
   }
 
@@ -49,6 +55,39 @@ class FakePharmacyApiService implements PharmacyApiService {
 }
 
 void main() {
+  testWidgets(
+    'reloads the aggregate on a rating event and cancels on dispose',
+    (tester) async {
+      final api = FakePharmacyApiService();
+      final events = StreamController<String>();
+      late CancelToken cancel;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PharmacyDetailsScreen(
+            pharmacyId: 'pharmacy-1',
+            apiService: api,
+            ratingEvents: (id, token) {
+              expect(id, 'pharmacy-1');
+              cancel = token;
+              return events.stream;
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Rating: Not rated · 0 reviews'), findsOneWidget);
+      api.reviews = [const PharmacyReviewModel(id: 'synthetic', rating: 4)];
+      events.add('rating-changed');
+      await tester.pumpAndSettle();
+      expect(find.text('Rating: 4.0 · 1 reviews'), findsOneWidget);
+      expect(api.detailLoads, 2);
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(cancel.isCancelled, isTrue);
+      unawaited(events.close());
+      await tester.pump();
+    },
+  );
+
   testWidgets('submits a pharmacy rating and refreshes the review list', (
     tester,
   ) async {

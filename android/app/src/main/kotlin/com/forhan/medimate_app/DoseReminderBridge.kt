@@ -11,7 +11,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import java.security.MessageDigest
@@ -24,6 +26,7 @@ private const val ACTION_REMINDER = "medimate.action.DOSE_REMINDER"
 private const val PREFS = "medimate_private_reminders"
 private const val KEY_ALARMS = "alarms"
 private const val KEY_OWNER = "owner"
+private const val KEY_EXACT = "exact"
 private const val MAX_ALARMS = 32
 private const val REFILL_PREFS = "medimate_private_refill_alerts"
 private const val KEY_REFILL_OWNER = "owner"
@@ -40,6 +43,10 @@ internal object DoseAlarmStore {
 
     fun status(context: Context): Map<String, Any> {
         val stored = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val exact = exactAllowed(manager(context))
+        if (stored.contains(KEY_ALARMS) && stored.getBoolean(KEY_EXACT, false) != exact) {
+            restore(context)
+        }
         val alarms = JSONArray(stored.getString(KEY_ALARMS, "[]"))
         val now = System.currentTimeMillis()
         var future = 0
@@ -47,7 +54,7 @@ internal object DoseAlarmStore {
             val item = alarms.optJSONObject(index) ?: continue
             if (item.optInt("id") > 0 && item.optLong("at") > now) future++
         }
-        return mapOf("enabled" to permissionGranted(context), "scheduled" to future)
+        return mapOf("enabled" to permissionGranted(context), "scheduled" to future, "exact" to exact)
     }
 
     fun ensureChannel(context: Context) {
@@ -70,6 +77,21 @@ internal object DoseAlarmStore {
     private fun manager(context: Context): AlarmManager =
         context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
+    private fun exactAllowed(alarms: AlarmManager): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms()
+
+    private fun arm(alarms: AlarmManager, at: Long, operation: PendingIntent, exact: Boolean) {
+        if (exact) {
+            try {
+                alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, operation)
+                return
+            } catch (_: SecurityException) {
+                // Access can be revoked between checking and arming the alarm.
+            }
+        }
+        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, operation)
+    }
+
     fun clear(context: Context) {
         val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val previous = JSONArray(preferences.getString(KEY_ALARMS, "[]"))
@@ -78,7 +100,7 @@ internal object DoseAlarmStore {
             manager(context).cancel(pending(context, id))
             (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(id)
         }
-        preferences.edit().remove(KEY_ALARMS).remove(KEY_OWNER).apply()
+        preferences.edit().remove(KEY_ALARMS).remove(KEY_OWNER).remove(KEY_EXACT).apply()
         clearRefillAlerts(context)
     }
 
@@ -223,10 +245,13 @@ internal object DoseAlarmStore {
             return 0
         }
         ensureChannel(context)
+        val alarmManager = manager(context)
+        val exact = exactAllowed(alarmManager)
+        val previousExact = preferences.getBoolean(KEY_EXACT, false)
+        val timingChanged = previousExact != exact
         val sameOwner = previousOwner == owner
         val toRemove = old.filter { (id, at) -> !sameOwner || next[id] != at }
-        val toAdd = next.filter { (id, at) -> !sameOwner || old[id] != at }
-        val alarmManager = manager(context)
+        val toAdd = next.filter { (id, at) -> timingChanged || !sameOwner || old[id] != at }
         val notifications = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val newJson = JSONArray()
         for ((id, at) in next) {
@@ -236,10 +261,11 @@ internal object DoseAlarmStore {
             // Only changed/removed alarms are canceled. Stable alarms remain armed.
             for ((id, _) in toRemove) alarmManager.cancel(pending(context, id))
             for ((id, at) in toAdd) {
-                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(context, id))
+                arm(alarmManager, at, pending(context, id), exact)
             }
             // State is published only after all native alarm operations complete.
             if (!preferences.edit().putString(KEY_OWNER, owner)
+                    .putBoolean(KEY_EXACT, exact)
                     .putString(KEY_ALARMS, newJson.toString()).commit()) {
                 throw IllegalStateException("Unable to persist reminder plan")
             }
@@ -256,10 +282,11 @@ internal object DoseAlarmStore {
                 catch (rollback: Exception) { android.util.Log.e("MediMateReminders", "Alarm rollback cancel failed", rollback) }
             }
             for ((id, at) in old) {
-                try { alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(context, id)) }
+                try { arm(alarmManager, at, pending(context, id), previousExact) }
                 catch (rollback: Exception) { android.util.Log.e("MediMateReminders", "Alarm rollback restore failed", rollback) }
             }
             val restore = preferences.edit().putString(KEY_ALARMS, previous.toString())
+                .putBoolean(KEY_EXACT, previousExact)
             if (previousOwner == null) restore.remove(KEY_OWNER)
             else restore.putString(KEY_OWNER, previousOwner)
             if (!restore.commit()) android.util.Log.e("MediMateReminders", "Alarm rollback metadata persistence failed")
@@ -272,14 +299,17 @@ internal object DoseAlarmStore {
         val stored = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val previous = JSONArray(stored.getString(KEY_ALARMS, "[]"))
         val now = System.currentTimeMillis()
+        val alarms = manager(context)
+        val exact = exactAllowed(alarms)
         for (index in 0 until previous.length()) {
             val item = previous.optJSONObject(index) ?: continue
             val at = item.optLong("at")
             val id = item.optInt("id")
             if (id > 0 && at > now) {
-                manager(context).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(context, id))
+                arm(alarms, at, pending(context, id), exact)
             }
         }
+        stored.edit().putBoolean(KEY_EXACT, exact).apply()
     }
 
     fun isKnown(context: Context, id: Int): Boolean {
@@ -292,7 +322,9 @@ internal object DoseAlarmStore {
 class DoseReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
-            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> DoseAlarmStore.restore(context)
+            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED,
+            AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED ->
+                DoseAlarmStore.restore(context)
             ACTION_REMINDER -> {
                 val id = intent.getIntExtra("id", -1)
                 if (id <= 0 || !DoseAlarmStore.isKnown(context, id) || !DoseAlarmStore.permissionGranted(context)) return
@@ -333,6 +365,15 @@ internal object DoseReminderBridge {
                             // The user grants permission asynchronously; tap again to sync.
                             result.success(false)
                         }
+                    }
+                    "requestExactAlarmAccess" -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            activity.startActivity(Intent(
+                                Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                Uri.fromParts("package", activity.packageName, null)
+                            ))
+                        }
+                        result.success(null)
                     }
                     "synchronize" -> {
                         val args = call.arguments as? Map<*, *> ?: throw IllegalArgumentException("Missing arguments")
